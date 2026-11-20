@@ -53,9 +53,10 @@ import (
 )
 
 var (
-	ipRequest            = []byte("ips?")
-	handshakeRequest     = []byte("handshake")
-	errLocalProbeExpired = errors.New("local probe exceeded discovery budget")
+	ipRequest             = []byte("ips?")
+	handshakeRequest      = []byte("handshake")
+	errLocalProbeExpired  = errors.New("local probe exceeded discovery budget")
+	errLocalProbeDeclined = errors.New("peer declined local discovery")
 )
 
 const defaultAlternateSenderRouteTimeout = 10 * time.Second
@@ -2243,10 +2244,12 @@ func (c *Client) Receive() (err error) {
 			ips, err = c.requestLocalIPs(c.connection(0), receiveControlFrame)
 		}
 		if err != nil {
-			if !errors.Is(err, errLocalProbeExpired) {
+			// The relay is already selected here. Relay discovery still requires
+			// an authenticated probe before it can select a candidate.
+			if !errors.Is(err, errLocalProbeExpired) && !errors.Is(err, errLocalProbeDeclined) {
 				return fmt.Errorf("local discovery failed: %w", err)
 			}
-			log.Debug("local discovery exceeded its budget; using relay")
+			log.Debugf("local discovery ended; using relay: %v", err)
 		}
 
 		if len(ips) > 1 {

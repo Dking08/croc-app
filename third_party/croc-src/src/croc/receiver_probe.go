@@ -43,21 +43,25 @@ func (c *Client) requestLocalIPs(conn *comm.Comm, readFrame func(*comm.Comm) ([]
 	if err != nil {
 		return
 	}
-	err = json.Unmarshal(data, &dataMessage)
-	if err != nil || dataMessage.Kind != "pake2" {
+	var reply SimpleMessage
+	err = json.Unmarshal(data, &reply)
+	if err == nil && reply.Kind == "no-local" {
+		return nil, errLocalProbeDeclined
+	}
+	if err != nil || reply.Kind != "pake2" {
 		log.Debugf("received invalid local PAKE response (%d bytes)", len(data))
-		return nil, fmt.Errorf("dataMessage %s pake failed", ipRequest)
+		return nil, fmt.Errorf("reply %s pake failed", ipRequest)
 	}
-	if dataMessage.Version != pakekey.ProtocolVersion {
-		return nil, incompatiblePakeVersionError{got: dataMessage.Version}
+	if reply.Version != pakekey.ProtocolVersion {
+		return nil, incompatiblePakeVersionError{got: reply.Version}
 	}
-	if dataMessage.Curve != c.Options.Curve {
-		return nil, fmt.Errorf("local PAKE curve changed from %s to %s", c.Options.Curve, dataMessage.Curve)
+	if reply.Curve != c.Options.Curve {
+		return nil, fmt.Errorf("local PAKE curve changed from %s to %s", c.Options.Curve, reply.Curve)
 	}
-	if len(dataMessage.Bytes2) != pakekey.SaltSize {
-		return nil, fmt.Errorf("invalid local PAKE salt length %d", len(dataMessage.Bytes2))
+	if len(reply.Bytes2) != pakekey.SaltSize {
+		return nil, fmt.Errorf("invalid local PAKE salt length %d", len(reply.Bytes2))
 	}
-	err = A.Update(dataMessage.Bytes)
+	err = A.Update(reply.Bytes)
 	if err != nil {
 		return
 	}
@@ -71,8 +75,8 @@ func (c *Client) requestLocalIPs(conn *comm.Comm, readFrame func(*comm.Comm) ([]
 		Room:      c.Options.RoomName,
 		Curve:     c.Options.Curve,
 		Initiator: initiator,
-		Responder: dataMessage.Bytes,
-		Salt:      dataMessage.Bytes2,
+		Responder: reply.Bytes,
+		Salt:      reply.Bytes2,
 	})
 	if err != nil {
 		return nil, err
