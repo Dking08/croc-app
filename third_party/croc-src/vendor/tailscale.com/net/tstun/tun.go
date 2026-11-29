@@ -3,8 +3,8 @@
 
 //go:build !wasm && !tamago && !aix && !solaris && !illumos
 
-// Package tun creates a tuntap device, working around OS-specific
-// quirks if necessary.
+// Package tstun creates a tuntap device, working around OS-specific quirks if
+// necessary.
 package tstun
 
 import (
@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/tailscale/wireguard-go/tun"
+	"tailscale.com/envknob"
 	"tailscale.com/feature"
 	"tailscale.com/feature/buildfeatures"
 	"tailscale.com/types/logger"
@@ -58,12 +59,20 @@ func New(logf logger.Logf, tunName string) (tun.Device, string, error) {
 		if runtime.GOOS == "plan9" {
 			cleanUpPlan9Interfaces()
 		}
+		maxQueues := envknob.MaxQueues()
 		// Try to create the TUN device up to two times. If it fails
 		// the first time and we're on Linux, try a desperate
 		// "modprobe tun" to load the tun module and try again.
 		for try := range 2 {
-			dev, err = tun.CreateTUN(tunName, int(DefaultTUNMTU()))
+			dev, err = tun.CreateTUN(
+				tunName,
+				int(DefaultTUNMTU()),
+				tun.WithQueues(maxQueues),
+			)
 			if err == nil || !modprobeTunHook.IsSet() {
+				if err == nil {
+					logf("opened %d of %d TUN queues", len(tun.QueuesOf(dev)), maxQueues)
+				}
 				if try > 0 {
 					logf("created TUN device %q after doing `modprobe tun`", tunName)
 				}
@@ -78,6 +87,7 @@ func New(logf logger.Logf, tunName string) (tun.Device, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	metricQueues.Set(int64(len(tun.QueuesOf(dev))))
 	if err := waitInterfaceUp(dev, 90*time.Second, logf); err != nil {
 		dev.Close()
 		return nil, "", err

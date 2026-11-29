@@ -5,28 +5,37 @@
 package kubestore
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"tailscale.com/envknob"
+	"tailscale.com/feature"
 	"tailscale.com/ipn"
 	"tailscale.com/ipn/store"
 	"tailscale.com/ipn/store/mem"
 	"tailscale.com/kube/kubeapi"
 	"tailscale.com/kube/kubeclient"
 	"tailscale.com/kube/kubetypes"
+	"tailscale.com/tstime"
 	"tailscale.com/types/logger"
 	"tailscale.com/util/dnsname"
 	"tailscale.com/util/mak"
+	"tailscale.com/util/singleflight"
 )
 
 func init() {
+	if !feature.Register("kube") {
+		return
+	}
 	store.Register("kube:", func(logf logger.Logf, path string) (ipn.StateStore, error) {
 		secretName := strings.TrimPrefix(path, "kube:")
 		return New(logf, secretName)
@@ -38,6 +47,17 @@ const (
 	// state Secret and emit an Event.
 	timeout = 30 * time.Second
 
+	// rwCertTTL is how long a write replica serves a TLS cert from its
+	// in-memory cache before it reads the cert Secret again. A short TTL
+	// limits how long the replica can serve a stale cert after the cert
+	// Secret is recreated, for example after Ingress recreation.
+	rwCertTTL = 30 * time.Second
+	// rwCertFallbackTimeout is the timeout for a write replica's cert
+	// Secret read when it has a last-known-good cert to fall back to.
+	// TLS handshakes wait for this read, so it must be much shorter than
+	// typical client handshake timeouts (10s for kubectl).
+	rwCertFallbackTimeout = 3 * time.Second
+
 	reasonTailscaleStateUpdated      = "TailscaledStateUpdated"
 	reasonTailscaleStateLoaded       = "TailscaleStateLoaded"
 	reasonTailscaleStateUpdateFailed = "TailscaleStateUpdateFailed"
@@ -47,6 +67,17 @@ const (
 
 	keyTLSCert = "tls.crt"
 	keyTLSKey  = "tls.key"
+	// keyACMEAcctFP is the cert Secret field that records the SHA-256
+	// fingerprint of the PEM-encoded ACME account key that issued the
+	// cert. The renewal path uses this to decide whether to include the
+	// ARI "replaces" hint: only if the current account key matches
+	// (otherwise Let's Encrypt rejects the claim).
+	keyACMEAcctFP = "acme-account-fingerprint"
+
+	// acmeAccountStateKey is the ipn.StateStore key under which tailscaled
+	// stores its ACME account private key. Mirrors the acmePEMName constant
+	// in ipn/ipnlocal/cert.go. Duplicated here to avoid an import cycle.
+	acmeAccountStateKey = "acme-account.key.pem"
 )
 
 // Store is an ipn.StateStore that uses a Kubernetes Secret for persistence.
@@ -57,11 +88,48 @@ type Store struct {
 	certShareMode string // 'ro', 'rw', or empty
 	podName       string
 
+	// acmeAccountsSecretName, when non-empty in "rw" cert share mode,
+	// routes reads and writes of acmeAccountStateKey to acmeAccountField
+	// inside this shared per-tailnet Secret. See #18251.
+	acmeAccountsSecretName string
+	acmeAccountField       string
+
+	// preAdoptedLocalKey is the SHA-256 of the per-pod ACME account key
+	// that was in the local state Secret before we adopted a foreign
+	// shared key. Non-nil only when adoption changed the key.
+	preAdoptedLocalKey []byte
+
 	logf logger.Logf
 
 	// memory holds the latest tailscale state. Writes write state to a kube
 	// Secret and memory, Reads read from memory.
 	memory mem.Store
+
+	// clock is used for rwCerts expiry.
+	clock tstime.DefaultClock
+
+	// certReads deduplicates concurrent cert Secret reads per domain.
+	certReads singleflight.Group[string, *rwCert]
+
+	// rwCertsMu guards rwCerts.
+	rwCertsMu sync.Mutex
+	// rwCerts holds the last-known-good TLS cert and key per domain for
+	// write replicas (cert share "rw"). Write replicas don't keep certs in
+	// memory, so that they notice a recreated, empty cert Secret and issue
+	// a new cert. Instead, they use rwCerts to skip Secret reads for
+	// rwCertTTL and to keep serving TLS when the API server is unavailable.
+	// Entries are never modified, only replaced, so that a read can tell
+	// whether a write replaced the entry while the read was in flight.
+	rwCerts map[string]*rwCert
+}
+
+// rwCert is a TLS cert and key cached by a write replica.
+type rwCert struct {
+	// cert and key are returned to every reader of the cache entry, so
+	// they must not be modified.
+	cert, key []byte
+	// recheckAt is when the replica reads the cert Secret again.
+	recheckAt time.Time
 }
 
 // New returns a new Store that persists state to Kubernets Secret(s).
@@ -106,6 +174,17 @@ func newWithClient(logf logger.Logf, c kubeclient.Client, secretName string) (*S
 		s.certShareMode = "ro"
 	}
 
+	// Configure shared ACME account lookup. Only meaningful for the cert
+	// issuer (cert share "rw") — read replicas never issue.
+	if s.certShareMode == "rw" {
+		s.acmeAccountsSecretName = os.Getenv("TS_ACME_ACCOUNT_SECRET_NAME")
+		s.acmeAccountField = os.Getenv("TS_ACME_ACCOUNT_FIELD")
+		if s.acmeAccountsSecretName != "" && s.acmeAccountField == "" {
+			s.logf("[unexpected] TS_ACME_ACCOUNT_SECRET_NAME set without TS_ACME_ACCOUNT_FIELD; ignoring shared ACME account configuration")
+			s.acmeAccountsSecretName = ""
+		}
+	}
+
 	// Load latest state from kube Secret if it already exists.
 	if err := s.loadState(); err != nil && err != ipn.ErrStateNotExist {
 		return nil, fmt.Errorf("error loading state from kube Secret: %w", err)
@@ -114,7 +193,8 @@ func newWithClient(logf logger.Logf, c kubeclient.Client, secretName string) (*S
 	// Write replicas never load certs in-memory to avoid a situation where,
 	// after Ingress recreation (and the associated cert Secret recreation), new
 	// TLS certs don't get issued because the write replica still has certs
-	// in-memory. Instead, write replicas fetch certs from Secret on each request.
+	// in-memory. Instead, write replicas fetch certs from Secret, with a short
+	// TTL cache (see rwCerts).
 	if s.certShareMode == "ro" {
 		sel := s.certSecretSelector()
 		if err := s.loadCerts(context.Background(), sel); err != nil {
@@ -126,7 +206,135 @@ func newWithClient(logf logger.Logf, c kubeclient.Client, secretName string) (*S
 	if s.certShareMode == "ro" {
 		go s.runCertReload(context.Background())
 	}
+	if s.acmeAccountsSecretName != "" {
+		if err := s.reconcileSharedACMEAccountKey(); err != nil {
+			// Non-fatal: the cert loop will retry on next issuance.
+			s.logf("kubestore: reconciling shared ACME account key: %v", err)
+		}
+	}
 	return s, nil
+}
+
+// reconcileSharedACMEAccountKey aligns the in-memory ACME account key with
+// the shared per-tailnet field: adopt the shared value if present, otherwise
+// copy the local per-pod key up so upgrading deployments keep renewal
+// continuity.
+func (s *Store) reconcileSharedACMEAccountKey() error {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	sharedSecret, err := s.client.GetSecret(ctx, s.acmeAccountsSecretName)
+	if err != nil && !kubeclient.IsNotFoundErr(err) {
+		return fmt.Errorf("reading shared ACME accounts Secret %q: %w", s.acmeAccountsSecretName, err)
+	}
+	var sharedKey []byte
+	if sharedSecret != nil {
+		sharedKey = sharedSecret.Data[sanitizeKey(s.acmeAccountField)]
+	}
+	if len(sharedKey) > 0 {
+		// Shared field already populated for this tailnet. Adopt it. If
+		// our local per-pod key differs, remember its fingerprint so
+		// legacy certs on this pod (issued before we started stamping
+		// fingerprints) can be recognised as mis-aligned on renewal.
+		localKey, err := s.memory.ReadState(ipn.StateKey(acmeAccountStateKey))
+		if err == nil && len(localKey) > 0 && !bytes.Equal(localKey, sharedKey) {
+			sum := sha256.Sum256(localKey)
+			s.preAdoptedLocalKey = sum[:]
+		}
+		s.memory.WriteState(ipn.StateKey(acmeAccountStateKey), sharedKey)
+		return nil
+	}
+
+	// Shared field is empty. If we have a per-pod key from the state
+	// Secret, copy it up so existing renewals stay exempt.
+	localKey, err := s.memory.ReadState(ipn.StateKey(acmeAccountStateKey))
+	if err != nil || len(localKey) == 0 {
+		// Nothing local either; the cert loop will generate one on first
+		// use and route the write through writeSharedACMEAccountKey.
+		return nil
+	}
+	if err := s.writeSharedACMEAccountKey(localKey); err != nil {
+		return fmt.Errorf("copying per-pod ACME account key to shared Secret: %w", err)
+	}
+	s.logf("kubestore: migrated per-pod ACME account key into shared Secret %q field %q", s.acmeAccountsSecretName, s.acmeAccountField)
+	return nil
+}
+
+// writeSharedACMEAccountKey writes key to acmeAccountField inside
+// acmeAccountsSecretName, using whichever access pattern (patch or update)
+// this Store has permission for.
+func (s *Store) writeSharedACMEAccountKey(key []byte) error {
+	return s.updateSecret(map[string][]byte{s.acmeAccountField: key}, s.acmeAccountsSecretName)
+}
+
+// maybeRestoreSharedACMEAccountKey writes the in-memory ACME account key to
+// the shared Secret's per-tailnet field if that field is empty or missing,
+// e.g. because the Secret was deleted and recreated while this process was
+// running. It never overwrites an existing shared key.
+func (s *Store) maybeRestoreSharedACMEAccountKey() error {
+	if s.acmeAccountsSecretName == "" {
+		return nil
+	}
+	key, err := s.memory.ReadState(ipn.StateKey(acmeAccountStateKey))
+	if err != nil || len(key) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	shared, err := s.client.GetSecret(ctx, s.acmeAccountsSecretName)
+	if err != nil && !kubeclient.IsNotFoundErr(err) {
+		return fmt.Errorf("reading shared ACME accounts Secret %q: %w", s.acmeAccountsSecretName, err)
+	}
+	if shared != nil && len(shared.Data[sanitizeKey(s.acmeAccountField)]) > 0 {
+		return nil
+	}
+	s.logf("kubestore: shared ACME accounts Secret %q field %q is empty; restoring account key from memory", s.acmeAccountsSecretName, s.acmeAccountField)
+	return s.writeSharedACMEAccountKey(key)
+}
+
+// acmeAccountKeyFingerprint returns the SHA-256 of the current in-memory
+// PEM-encoded ACME account key, or (nil, false) if the key isn't set.
+func acmeAccountKeyFingerprint(m *mem.Store) ([]byte, bool) {
+	key, err := m.ReadState(ipn.StateKey(acmeAccountStateKey))
+	if err != nil || len(key) == 0 {
+		return nil, false
+	}
+	sum := sha256.Sum256(key)
+	return sum[:], true
+}
+
+// ShouldUseARIReplacesForRenewal reports whether the current ACME account
+// key matches the one that issued the cert for domain. See #18251.
+func (s *Store) ShouldUseARIReplacesForRenewal(domain string) (bool, error) {
+	if s.certShareMode != "rw" {
+		return true, nil
+	}
+	curFP, ok := acmeAccountKeyFingerprint(&s.memory)
+	if !ok {
+		// No current account key in memory yet; nothing to compare.
+		return true, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	sec, err := s.client.GetSecret(ctx, domain)
+	if err != nil {
+		if kubeclient.IsNotFoundErr(err) {
+			return true, nil
+		}
+		return true, fmt.Errorf("getting TLS Secret %q: %w", domain, err)
+	}
+	certFP := sec.Data[keyACMEAcctFP]
+	if len(certFP) == 0 {
+		// A legacy cert has no record of its issuing account. With a
+		// shared account, the current key may have been created or adopted
+		// after this cert was issued, even without a prior local key.
+		// Omit replaces until a renewal stamps the issuing fingerprint.
+		if s.acmeAccountsSecretName != "" || len(s.preAdoptedLocalKey) > 0 {
+			return false, nil
+		}
+		return true, nil
+	}
+	return bytes.Equal(certFP, curFP), nil
 }
 
 func (s *Store) SetDialer(d func(ctx context.Context, network, address string) (net.Conn, error)) {
@@ -147,6 +355,12 @@ func (s *Store) WriteState(id ipn.StateKey, bs []byte) (err error) {
 			s.memory.WriteState(ipn.StateKey(sanitizeKey(id)), bs)
 		}
 	}()
+	if s.acmeAccountsSecretName != "" && string(id) == acmeAccountStateKey {
+		if bs == nil {
+			return s.removeSecretField(s.acmeAccountField, s.acmeAccountsSecretName)
+		}
+		return s.writeSharedACMEAccountKey(bs)
+	}
 	if bs == nil {
 		return s.removeSecretField(string(id), s.secretName)
 	}
@@ -154,7 +368,9 @@ func (s *Store) WriteState(id ipn.StateKey, bs []byte) (err error) {
 }
 
 // WriteTLSCertAndKey writes a TLS cert and key to domain.crt, domain.key fields
-// of a Tailscale Kubernetes node's state Secret.
+// of a Tailscale Kubernetes node's state Secret. In cert-share "rw" mode it
+// also stamps acme-account-fingerprint alongside the cert so the renewal path
+// can tell whether the current ACME account key issued this cert.
 func (s *Store) WriteTLSCertAndKey(domain string, cert, key []byte) (err error) {
 	if s.certShareMode == "ro" {
 		s.logf("[unexpected] TLS cert and key write in read-only mode")
@@ -175,6 +391,14 @@ func (s *Store) WriteTLSCertAndKey(domain string, cert, key []byte) (err error) 
 			keyTLSCert: cert,
 			keyTLSKey:  key,
 		}
+		if fp, ok := acmeAccountKeyFingerprint(&s.memory); ok {
+			data[keyACMEAcctFP] = fp
+		}
+		// The shared Secret may have been deleted and recreated empty
+		// while we were running; re-assert the account key if so.
+		if err := s.maybeRestoreSharedACMEAccountKey(); err != nil {
+			s.logf("kubestore: restoring shared ACME account key: %v", err)
+		}
 	}
 	if err := s.updateSecret(data, secretName); err != nil {
 		return fmt.Errorf("error writing TLS cert and key to Secret: %w", err)
@@ -182,12 +406,14 @@ func (s *Store) WriteTLSCertAndKey(domain string, cert, key []byte) (err error) 
 	// TODO(irbekrm): certs for write replicas are currently not
 	// written to memory to avoid out of sync memory state after
 	// Ingress resources have been recreated.  This means that TLS
-	// certs for write replicas are retrieved from the Secret on
-	// each HTTPS request. This is a temporary solution till we
+	// certs for write replicas are retrieved from the Secret once
+	// rwCertTTL has passed. This is a temporary solution till we
 	// implement a Secret watch.
 	if s.certShareMode != "rw" {
 		s.memory.WriteState(ipn.StateKey(domain+".crt"), cert)
 		s.memory.WriteState(ipn.StateKey(domain+".key"), key)
+	} else {
+		s.setRWCert(domain, cert, key)
 	}
 	return nil
 }
@@ -195,7 +421,9 @@ func (s *Store) WriteTLSCertAndKey(domain string, cert, key []byte) (err error) 
 // ReadTLSCertAndKey reads a TLS cert and key from memory or from a
 // domain-specific Secret. It first checks the in-memory store, if not found in
 // memory and running cert store in read-only mode, looks up a Secret.
-// Note that write replicas of HA Ingress always retrieve TLS certs from Secrets.
+// Write replicas of HA Ingress don't use the in-memory store. They read the
+// Secret at most once per rwCertTTL, and serve the last-known-good cert if the
+// read fails with an error other than not found or forbidden.
 func (s *Store) ReadTLSCertAndKey(domain string) (cert, key []byte, err error) {
 	if err := dnsname.ValidHostname(domain); err != nil {
 		return nil, nil, fmt.Errorf("invalid domain name %q: %w", domain, err)
@@ -213,14 +441,40 @@ func (s *Store) ReadTLSCertAndKey(domain string) (cert, key []byte, err error) {
 		return nil, nil, ipn.ErrStateNotExist
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	cached := s.getRWCert(domain)
+	if cached != nil && s.clock.Now().Before(cached.recheckAt) {
+		return cached.cert, cached.key, nil
+	}
+	// Handshakes that arrive while a read is in flight wait for that read
+	// instead of reading the Secret again.
+	c, err, _ := s.certReads.Do(domain, func() (*rwCert, error) {
+		return s.readCertSecret(domain, cached)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return c.cert, c.key, nil
+}
+
+// readCertSecret reads the TLS cert and key for domain from its Secret.
+// cached is the write replica's cached cert for domain at the start of the
+// read, or nil. The read updates the cache only if cached is still the cache
+// entry for domain, so that a read which started before a WriteTLSCertAndKey
+// doesn't replace or delete the cert that it wrote.
+func (s *Store) readCertSecret(domain string, cached *rwCert) (*rwCert, error) {
+	readTimeout := timeout
+	if cached != nil {
+		readTimeout = rwCertFallbackTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
 	defer cancel()
 	secret, err := s.client.GetSecret(ctx, domain)
 	if err != nil {
 		if kubeclient.IsNotFoundErr(err) {
+			s.replaceRWCert(domain, cached, nil)
 			// TODO(irbekrm): we should return a more specific error
 			// that wraps ipn.ErrStateNotExist here.
-			return nil, nil, ipn.ErrStateNotExist
+			return nil, ipn.ErrStateNotExist
 		}
 		st, ok := err.(*kubeapi.Status)
 		if ok && st.Code == http.StatusForbidden && (s.certShareMode == "ro" || s.certShareMode == "rw") {
@@ -237,30 +491,81 @@ func (s *Store) ReadTLSCertAndKey(domain string) (cert, key []byte, err error) {
 			// This code path gets triggered by the admin UI's machine page,
 			// which queries for the node's own TLS cert existing via the
 			// "tls-cert-status" c2n API.
-			return nil, nil, ipn.ErrStateNotExist
+			s.replaceRWCert(domain, cached, nil)
+			return nil, ipn.ErrStateNotExist
 		}
-		return nil, nil, fmt.Errorf("getting TLS Secret %q: %w", domain, err)
+		if cached != nil {
+			// The API server is slow or unavailable. Serve the
+			// last-known-good cert, and don't read the Secret again
+			// for rwCertTTL, so that handshakes don't wait on every
+			// read and we don't add load to the API server.
+			s.logf("kubestore: getting TLS Secret %q: %v; using last-known-good cert", domain, err)
+			s.replaceRWCert(domain, cached, s.newRWCert(cached.cert, cached.key))
+			return cached, nil
+		}
+		return nil, fmt.Errorf("getting TLS Secret %q: %w", domain, err)
 	}
-	cert = secret.Data[keyTLSCert]
-	key = secret.Data[keyTLSKey]
-	if len(cert) == 0 || len(key) == 0 {
-		return nil, nil, ipn.ErrStateNotExist
+	c := s.newRWCert(secret.Data[keyTLSCert], secret.Data[keyTLSKey])
+	if len(c.cert) == 0 || len(c.key) == 0 {
+		s.replaceRWCert(domain, cached, nil)
+		return nil, ipn.ErrStateNotExist
 	}
 	// TODO(irbekrm): a read between these two separate writes would
 	// get a mismatched cert and key.  Allow writing both cert and
 	// key to the memory store in a single, lock-protected operation.
 	//
 	// TODO(irbekrm): currently certs for write replicas of HA Ingress get
-	// retrieved from the cluster Secret on each HTTPS request to avoid a
-	// situation when after Ingress recreation stale certs are read from
+	// retrieved from the cluster Secret once rwCertTTL has passed to avoid
+	// a situation when after Ingress recreation stale certs are read from
 	// memory.
 	// Fix this by watching Secrets to ensure that memory store gets updated
 	// when Secrets are deleted.
 	if s.certShareMode == "ro" {
-		s.memory.WriteState(ipn.StateKey(certKey), cert)
-		s.memory.WriteState(ipn.StateKey(keyKey), key)
+		s.memory.WriteState(ipn.StateKey(domain+".crt"), c.cert)
+		s.memory.WriteState(ipn.StateKey(domain+".key"), c.key)
+	} else {
+		s.replaceRWCert(domain, cached, c)
 	}
-	return cert, key, nil
+	return c, nil
+}
+
+// newRWCert returns a write replica cert for cert and key, to read again
+// after rwCertTTL.
+func (s *Store) newRWCert(cert, key []byte) *rwCert {
+	return &rwCert{cert: cert, key: key, recheckAt: s.clock.Now().Add(rwCertTTL)}
+}
+
+// getRWCert returns the cached write replica cert for domain, or nil.
+func (s *Store) getRWCert(domain string) *rwCert {
+	s.rwCertsMu.Lock()
+	defer s.rwCertsMu.Unlock()
+	return s.rwCerts[domain]
+}
+
+// setRWCert caches copies of cert and key for domain and resets its TTL.
+// It copies them because the caller owns them.
+func (s *Store) setRWCert(domain string, cert, key []byte) {
+	c := s.newRWCert(bytes.Clone(cert), bytes.Clone(key))
+	s.rwCertsMu.Lock()
+	defer s.rwCertsMu.Unlock()
+	mak.Set(&s.rwCerts, domain, c)
+}
+
+// replaceRWCert replaces the cached write replica cert for domain with next,
+// or removes it if next is nil. It does nothing if the cached cert is no
+// longer old, for example because WriteTLSCertAndKey wrote a new cert. A nil
+// old means that no cert was cached.
+func (s *Store) replaceRWCert(domain string, old, next *rwCert) {
+	s.rwCertsMu.Lock()
+	defer s.rwCertsMu.Unlock()
+	if s.rwCerts[domain] != old {
+		return
+	}
+	if next == nil {
+		delete(s.rwCerts, domain)
+		return
+	}
+	mak.Set(&s.rwCerts, domain, next)
 }
 
 func (s *Store) updateSecret(data map[string][]byte, secretName string) (err error) {
@@ -489,7 +794,9 @@ func (s *Store) loadCerts(ctx context.Context, sel map[string]string) error {
 // canCreateSecret returns true if this node should be allowed to create the given
 // Secret in its namespace.
 func (s *Store) canCreateSecret(secret string) bool {
-	// Only allow creating the state Secret (and not TLS Secrets).
+	// Only allow creating the state Secret (and not TLS Secrets). The
+	// shared ACME accounts Secret is precreated by the operator, so write
+	// replicas never need create permission for it.
 	return secret == s.secretName
 }
 
@@ -498,7 +805,8 @@ func (s *Store) canCreateSecret(secret string) bool {
 func (s *Store) canPatchSecret(secret string) bool {
 	// For backwards compatibility reasons, setups where the proxies are not
 	// given PATCH permissions for state Secrets are allowed. For TLS
-	// Secrets, we should always have PATCH permissions.
+	// Secrets and the shared ACME accounts Secret, we should always have
+	// PATCH permissions.
 	if secret == s.secretName {
 		return s.canPatch
 	}
