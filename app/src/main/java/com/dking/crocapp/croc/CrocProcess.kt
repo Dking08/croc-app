@@ -61,6 +61,13 @@ class CrocProcess(
             }
         }
 
+        /**
+         * croc 11 senders offer a direct local connection by default, like the desktop CLI.
+         * `--no-local` stays for the legacy engine and for proxy users, who expect no LAN listener.
+         */
+        internal fun disableLocalSend(forceLocal: Boolean, hasProxy: Boolean, engine: CrocEngine): Boolean =
+            !forceLocal && (hasProxy || engine == CrocEngine.LEGACY)
+
         internal fun isCouldNotSecureChannel(result: ProcessResult): Boolean {
             if (result.exitCode == 0) return false
             val fullOutput = result.outputTail.joinToString("\n").lowercase()
@@ -230,11 +237,13 @@ class CrocProcess(
         // When a proxy is configured (SOCKS5 or HTTP CONNECT), do not pre-resolve the relay
         // address to an IP literal. Remote DNS resolution must happen on the proxy to prevent
         // local DNS leaks and allow proxy-side routing.
-        val hasProxy = prefs.socks5Proxy.isNotBlank() || prefs.httpProxy.isNotBlank()
         return relayFlags(prefs.relayAddress, prefs.relay6Address, engine) {
-            if (hasProxy) it else resolveRelayAddress(it)
+            if (hasProxy(prefs)) it else resolveRelayAddress(it)
         }
     }
+
+    private fun hasProxy(prefs: UserPreferencesRepository.CrocPreferences): Boolean =
+        prefs.socks5Proxy.isNotBlank() || prefs.httpProxy.isNotBlank()
 
     private fun resolveRelayAddress(relayAddress: String): String {
         if (relayAddress.isBlank()) return relayAddress
@@ -285,8 +294,7 @@ class CrocProcess(
                     addAll(buildGlobalFlags(prefs, engine))
                     add("--ignore-stdin")
                     add("send")
-                    // Only disable local relay if not forcing LAN mode
-                    if (!prefs.forceLocal) {
+                    if (disableLocalSend(prefs.forceLocal, hasProxy(prefs), engine)) {
                         add("--no-local")
                     }
                     if (engine == CrocEngine.CURRENT && !prefs.forceLocal && prefs.transferTransport.isNotBlank() && prefs.transferTransport != "auto") {
@@ -339,7 +347,7 @@ class CrocProcess(
                     addAll(buildGlobalFlags(prefs, engine))
                     add("--ignore-stdin")
                     add("send")
-                    if (!prefs.forceLocal) {
+                    if (disableLocalSend(prefs.forceLocal, hasProxy(prefs), engine)) {
                         add("--no-local")
                     }
                     if (engine == CrocEngine.CURRENT && !prefs.forceLocal && prefs.transferTransport.isNotBlank() && prefs.transferTransport != "auto") {

@@ -2207,6 +2207,7 @@ func (c *Client) Receive() (err error) {
 		if len(ips) > 1 {
 			port := ips[0]
 			ips = ips[1:]
+			preferHomeNetwork(ips)
 			for _, ip := range ips {
 				ipv4Addr, ipv4Net, errNet := net.ParseCIDR(fmt.Sprintf("%s/24", ip))
 				log.Debugf("ipv4Add4: %+v, ipv4Net: %+v, err: %+v", ipv4Addr, ipv4Net, errNet)

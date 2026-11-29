@@ -58,4 +58,12 @@ class RelayFlagsTest {
             CrocProcess.relayFlags("relay.example:9009", "", CrocEngine.LEGACY)
         )
     }
+
+    @Test
+    fun localSend_isOffered_unlessLegacyEngineOrProxy() {
+        assertEquals(false, CrocProcess.disableLocalSend(false, false, CrocEngine.CURRENT))
+        assertEquals(true, CrocProcess.disableLocalSend(false, true, CrocEngine.CURRENT))
+        assertEquals(true, CrocProcess.disableLocalSend(false, false, CrocEngine.LEGACY))
+        assertEquals(false, CrocProcess.disableLocalSend(true, true, CrocEngine.LEGACY))
+    }
 }
