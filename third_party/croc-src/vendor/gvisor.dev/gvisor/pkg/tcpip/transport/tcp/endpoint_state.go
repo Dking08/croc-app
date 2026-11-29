@@ -188,6 +188,7 @@ func (e *Endpoint) Restore(s *stack.Stack) {
 		snd.reorderTimer.init(s.Clock(), timerHandler(e, e.snd.rc.reorderTimerExpired))
 		snd.probeTimer.init(s.Clock(), timerHandler(e, e.snd.probeTimerExpired))
 		snd.corkTimer.init(s.Clock(), timerHandler(e, e.snd.corkTimerExpired))
+		snd.ackTimer.init(s.Clock(), timerHandler(e, e.snd.ackTimerExpired))
 	}
 	e.ops.InitHandler(e, e.stack, GetTCPSendBufferLimits, GetTCPReceiveBufferLimits)
 	e.segmentQueue.thaw()
@@ -269,7 +270,7 @@ func (e *Endpoint) Restore(s *stack.Stack) {
 		// that the socket is closed correctly.
 		switch epState {
 		case StateFinWait2:
-			e.finWait2Timer = e.stack.Clock().AfterFunc(e.tcpLingerTimeout, e.finWait2TimerExpired)
+			e.maybeStartFinWait2TimerLocked()
 		case StateTimeWait:
 			e.timeWaitTimer = e.stack.Clock().AfterFunc(e.getTimeWaitDuration(), e.timeWaitTimerExpired)
 		}
@@ -278,6 +279,11 @@ func (e *Endpoint) Restore(s *stack.Stack) {
 			// Rearm the timer if TCP_CORK is enabled which will
 			// drain all the segments in the queue after restore.
 			e.snd.corkTimer.enable(MinRTO)
+		}
+		e.rcv.delayedACK = e.protocol.delayedACKEnabled()
+		if e.rcv.RcvNxt != e.snd.MaxSentAck {
+			// Rearm the timer for an ACK that was delayed at save.
+			e.snd.ackTimer.enable(delayedAckTimeout)
 		}
 		e.mu.Unlock()
 		e.requeueOnRestore()
@@ -288,7 +294,7 @@ func (e *Endpoint) Restore(s *stack.Stack) {
 			connectedLoading.Wait()
 			e.LockUser()
 			// All endpoints will be moved to initial state after
-			// restore. Set endpoint to its originial listen state.
+			// restore. Set endpoint to its original listen state.
 			e.setEndpointState(StateListen)
 			// Initialize the listening context.
 			rcvWnd := seqnum.Size(e.receiveBufferAvailable())
