@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/schollz/croc/v11/internal/cli"
+	"github.com/schollz/croc/v11/src/codephrase"
 	"github.com/schollz/croc/v11/src/croc"
 	"github.com/schollz/croc/v11/src/models"
 	"github.com/schollz/croc/v11/src/publicrelay"
@@ -26,6 +27,39 @@ import (
 type blockingCLIReader struct {
 	started chan struct{}
 	release chan struct{}
+}
+
+func TestCurveDefaultAndOverrides(t *testing.T) {
+	for _, test := range []struct {
+		name, explicit, remembered, want string
+	}{
+		{name: "default", want: "p384"},
+		{name: "explicit", explicit: "p521", want: "p521"},
+		{name: "remembered", remembered: "p256", want: "p256"},
+		{name: "explicit beats remembered", explicit: "p384", remembered: "p256", want: "p384"},
+	} {
+		for _, receive := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/receive=%v", test.name, receive), func(t *testing.T) {
+				app := newApp()
+				app.Action = func(ctx *cli.Context) error {
+					options := croc.Options{Curve: ctx.String("curve")}
+					remembered := croc.Options{Curve: test.remembered}
+					if receive {
+						applyRememberedReceiveOptions(ctx, &options, remembered)
+					} else {
+						applyRememberedSendOptions(ctx, &options, remembered)
+					}
+					require.Equal(t, test.want, options.Curve)
+					return nil
+				}
+				args := []string{"croc"}
+				if test.explicit != "" {
+					args = append(args, "--curve", test.explicit)
+				}
+				require.NoError(t, app.Run(args))
+			})
+		}
+	}
 }
 
 func (r *blockingCLIReader) Read([]byte) (int, error) {
@@ -63,6 +97,32 @@ func TestCopyStdinContextCancelsAndRemovesTemporaryFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	require.Empty(t, matches, "canceled stdin copy left a temporary file")
+}
+
+func TestSendHandlesUnavailableStdin(t *testing.T) {
+	stdin, err := os.CreateTemp(t.TempDir(), "closed-stdin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stdin.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if stat, err := stdin.Stat(); err == nil || stat != nil {
+		t.Fatalf("closed stdin Stat() = (%v, %v), want (nil, error)", stat, err)
+	}
+
+	oldStdin := os.Stdin
+	os.Stdin = stdin
+	t.Cleanup(func() { os.Stdin = oldStdin })
+	t.Setenv("CROC_DO_CHECK", "0")
+
+	for _, args := range [][]string{
+		{"croc", "send"},
+		{"croc", "--ignore-stdin", "send"},
+	} {
+		err := newApp().Run(args)
+		require.EqualError(t, err, "must specify file: croc send [filename(s) or folder]")
+	}
 }
 
 func TestRelayMaxRoomsOpenConfiguration(t *testing.T) {
@@ -151,6 +211,9 @@ func TestRelayStopsPromptlyWhenCommandContextIsCanceled(t *testing.T) {
 }
 
 func TestRelayHandshakeGuardConfiguration(t *testing.T) {
+	for _, key := range []string{"CROC_MAX_PENDING_HANDSHAKES_PER_SOURCE", "CROC_FIRST_MESSAGE_TIMEOUT"} {
+		unsetEnv(t, key)
+	}
 	t.Run("defaults", func(t *testing.T) {
 		unsetEnv(t, "CROC_MAX_PENDING_HANDSHAKES")
 		unsetEnv(t, "CROC_HANDSHAKE_TIMEOUT")
@@ -161,6 +224,9 @@ func TestRelayHandshakeGuardConfiguration(t *testing.T) {
 		if got.handshakeTimeout != tcp.DEFAULT_HANDSHAKE_TIMEOUT {
 			t.Fatalf("default handshake timeout = %s, want %s", got.handshakeTimeout, tcp.DEFAULT_HANDSHAKE_TIMEOUT)
 		}
+		if got.maxPendingHandshakesPerSource != tcp.DEFAULT_MAX_PENDING_HANDSHAKES_PER_SOURCE || got.firstMessageTimeout != tcp.DEFAULT_FIRST_MESSAGE_TIMEOUT {
+			t.Fatalf("unexpected source/first-message defaults: %+v", got)
+		}
 	})
 
 	t.Run("flags", func(t *testing.T) {
@@ -170,6 +236,8 @@ func TestRelayHandshakeGuardConfiguration(t *testing.T) {
 			"croc", "relay",
 			"--max-pending-handshakes", "19",
 			"--handshake-timeout", "7m",
+			"--max-pending-handshakes-per-source", "83",
+			"--first-message-timeout", "9m",
 		})
 		if got.maxPendingHandshakes != 19 {
 			t.Fatalf("max pending handshakes = %d, want 19", got.maxPendingHandshakes)
@@ -177,17 +245,33 @@ func TestRelayHandshakeGuardConfiguration(t *testing.T) {
 		if got.handshakeTimeout != 7*time.Minute {
 			t.Fatalf("handshake timeout = %s, want 7m", got.handshakeTimeout)
 		}
+		if got.maxPendingHandshakesPerSource != 83 || got.firstMessageTimeout != 9*time.Minute {
+			t.Fatalf("unexpected source/first-message flags: %+v", got)
+		}
 	})
 
 	t.Run("environment", func(t *testing.T) {
 		t.Setenv("CROC_MAX_PENDING_HANDSHAKES", "23")
 		t.Setenv("CROC_HANDSHAKE_TIMEOUT", "8m")
+		t.Setenv("CROC_MAX_PENDING_HANDSHAKES_PER_SOURCE", "31")
+		t.Setenv("CROC_FIRST_MESSAGE_TIMEOUT", "10m")
 		got := runRelayWithCapturedConfig(t, []string{"croc", "relay"})
 		if got.maxPendingHandshakes != 23 {
 			t.Fatalf("max pending handshakes = %d, want 23", got.maxPendingHandshakes)
 		}
 		if got.handshakeTimeout != 8*time.Minute {
 			t.Fatalf("handshake timeout = %s, want 8m", got.handshakeTimeout)
+		}
+		if got.maxPendingHandshakesPerSource != 31 || got.firstMessageTimeout != 10*time.Minute {
+			t.Fatalf("unexpected source/first-message environment: %+v", got)
+		}
+	})
+	t.Run("flags override environment", func(t *testing.T) {
+		t.Setenv("CROC_MAX_PENDING_HANDSHAKES_PER_SOURCE", "8")
+		t.Setenv("CROC_FIRST_MESSAGE_TIMEOUT", "2m")
+		got := runRelayWithCapturedConfig(t, []string{"croc", "relay", "--max-pending-handshakes-per-source=3", "--first-message-timeout=7s"})
+		if got.maxPendingHandshakesPerSource != 3 || got.firstMessageTimeout != 7*time.Second {
+			t.Fatalf("flags did not override environment: %+v", got)
 		}
 	})
 }
@@ -200,6 +284,10 @@ func TestRelayRejectsNonPositiveHandshakeGuards(t *testing.T) {
 	}{
 		{name: "zero pending", arg: "--max-pending-handshakes=0", want: "--max-pending-handshakes must be positive"},
 		{name: "negative pending", arg: "--max-pending-handshakes=-1", want: "--max-pending-handshakes must be positive"},
+		{name: "zero source pending", arg: "--max-pending-handshakes-per-source=0", want: "--max-pending-handshakes-per-source must be positive"},
+		{name: "negative source pending", arg: "--max-pending-handshakes-per-source=-1", want: "--max-pending-handshakes-per-source must be positive"},
+		{name: "zero first message timeout", arg: "--first-message-timeout=0s", want: "--first-message-timeout must be positive"},
+		{name: "negative first message timeout", arg: "--first-message-timeout=-1s", want: "--first-message-timeout must be positive"},
 		{name: "zero timeout", arg: "--handshake-timeout=0s", want: "--handshake-timeout must be positive"},
 		{name: "negative timeout", arg: "--handshake-timeout=-1s", want: "--handshake-timeout must be positive"},
 	}
@@ -207,6 +295,8 @@ func TestRelayRejectsNonPositiveHandshakeGuards(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			unsetEnv(t, "CROC_MAX_PENDING_HANDSHAKES")
 			unsetEnv(t, "CROC_HANDSHAKE_TIMEOUT")
+			unsetEnv(t, "CROC_MAX_PENDING_HANDSHAKES_PER_SOURCE")
+			unsetEnv(t, "CROC_FIRST_MESSAGE_TIMEOUT")
 			err := newApp().Run([]string{"croc", "relay", tt.arg})
 			if err == nil {
 				t.Fatalf("%s unexpectedly succeeded", tt.arg)
@@ -280,12 +370,14 @@ func runRelayWithCapturedMaxRooms(t *testing.T, args []string) int {
 }
 
 type capturedRelayConfig struct {
-	maxRoomsOpen         int
-	maxPendingHandshakes int
-	handshakeTimeout     time.Duration
-	sourceJoinLimit      int
-	roomJoinLimit        int
-	joinLimitWindow      time.Duration
+	maxRoomsOpen                  int
+	maxPendingHandshakes          int
+	maxPendingHandshakesPerSource int
+	firstMessageTimeout           time.Duration
+	handshakeTimeout              time.Duration
+	sourceJoinLimit               int
+	roomJoinLimit                 int
+	joinLimitWindow               time.Duration
 }
 
 func runRelayWithCapturedConfig(t *testing.T, args []string) capturedRelayConfig {
@@ -299,6 +391,8 @@ func runRelayWithCapturedConfig(t *testing.T, args []string) capturedRelayConfig
 		command.Action = func(ctx *cli.Context) error {
 			got.maxRoomsOpen = ctx.Int("max-rooms-open")
 			got.maxPendingHandshakes = ctx.Int("max-pending-handshakes")
+			got.maxPendingHandshakesPerSource = ctx.Int("max-pending-handshakes-per-source")
+			got.firstMessageTimeout = ctx.Duration("first-message-timeout")
 			got.handshakeTimeout = ctx.Duration("handshake-timeout")
 			got.sourceJoinLimit = ctx.Int("source-join-limit")
 			got.roomJoinLimit = ctx.Int("room-join-limit")
@@ -683,6 +777,67 @@ func TestParseRelayPorts(t *testing.T) {
 	}
 }
 
+func TestSendCodeGenerators(t *testing.T) {
+	for _, letters := range []bool{false, true} {
+		for _, public := range []bool{false, true} {
+			code, err := generateSendCode(letters, 1, public)
+			require.NoError(t, err)
+			if letters {
+				require.Regexp(t, `^[a-z]{8}-[a-z]{8}-[a-z]{8}$`, code)
+			} else {
+				// All generated words must belong to a supported word list.
+				_, err = codephrase.ParseSSH(code + "-" + code)
+				require.NoError(t, err)
+			}
+			if public {
+				index, err := codephrase.RelayIndex(code, len(publicrelay.Relays()))
+				require.NoError(t, err)
+				require.Equal(t, 1, index)
+			}
+		}
+	}
+}
+
+func TestLettersFlagPreservesSuppliedCode(t *testing.T) {
+	for _, test := range []struct {
+		name, argument, env, remembered, want string
+	}{
+		{name: "environment", env: "env-secret", argument: "argument-secret", want: "env-secret"},
+		{name: "explicit", argument: "argument-secret", remembered: "remembered-secret", want: "argument-secret"},
+		{name: "remembered", remembered: "remembered-secret", want: "remembered-secret"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			app := newApp()
+			for _, command := range app.Commands {
+				if command.Name != "send" {
+					continue
+				}
+				command.Action = func(ctx *cli.Context) error {
+					require.True(t, ctx.Bool("letters"))
+					options := croc.Options{SharedSecret: ctx.String("code")}
+					applyRememberedSendOptions(ctx, &options, croc.Options{SharedSecret: test.remembered})
+					secret := resolveSendSharedSecret(options.SharedSecret, test.env)
+					require.Equal(t, test.want, secret)
+					return nil
+				}
+			}
+			args := []string{"croc", "send", "--letters"}
+			if test.argument != "" {
+				args = append(args, "--code", test.argument)
+			}
+			require.NoError(t, app.Run(args))
+		})
+	}
+}
+
+func TestLettersRejectsStoredMode(t *testing.T) {
+	t.Setenv("CROC_SECRET", "")
+	err := newApp().Run([]string{"croc", "--ignore-stdin", "send", "--store", "--letters", "unused"})
+	require.ErrorContains(t, err, "--letters applies to live-transfer codes")
+	err = newApp().Run([]string{"croc", "--ignore-stdin", "send", "--store", "--letters=false"})
+	require.ErrorContains(t, err, "must specify file")
+}
+
 func TestResolveSendSharedSecret(t *testing.T) {
 	t.Run("uses env secret", func(t *testing.T) {
 		got := resolveSendSharedSecret("generated-secret", "password-example")
@@ -752,13 +907,23 @@ func TestUsesPublicRelayOnlyForUnmodifiedDefaults(t *testing.T) {
 }
 
 func TestAssignPublicRelayForCode(t *testing.T) {
-	tests := map[string]string{
-		"Word-word-word":    "1.getcroc.com:9009",
-		"poker-hedge-floss": "2.getcroc.com:9009",
-		"acid-acorn-acre":   "3.getcroc.com:9009",
-		"custom-passphrase": "4.getcroc.com:9009",
+	relays := publicrelay.Relays()
+	codes := []string{
+		"Word-word-word",
+		"poker-hedge-floss",
+		"acid-acorn-acre",
+		"custom-passphrase",
 	}
-	for code, address := range tests {
+	// Exercise assignment to every current pool member, including new relays.
+	for index := range relays {
+		code, err := codephrase.GenerateForRelay(index, len(relays))
+		require.NoError(t, err)
+		codes = append(codes, code)
+	}
+	for _, code := range codes {
+		index, err := codephrase.RelayIndex(code, len(relays))
+		require.NoError(t, err)
+		address := relays[index]
 		options := croc.Options{SharedSecret: code, RelayAddress6: models.DEFAULT_RELAY6}
 		if err := assignPublicRelayForCode(&options); err != nil {
 			t.Fatalf("assign %q: %v", code, err)
@@ -1102,6 +1267,42 @@ func TestApplyRememberedSendOptionsDisableClipboard(t *testing.T) {
 	}
 }
 
+func TestApplyRememberedSendOptionsNoCompressAndZip(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		args []string
+		want bool
+	}{
+		{"inherits remembered no-compress and zip", []string{"croc", "send"}, true},
+		{"explicit false overrides remembered no-compress and zip", []string{"croc", "--no-compress=false", "send", "--zip=false"}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			app := newApp()
+			for _, command := range app.Commands {
+				if command.Name != "send" {
+					continue
+				}
+				command.Action = func(ctx *cli.Context) error {
+					options := croc.Options{NoCompress: ctx.Bool("no-compress"), ZipFolder: ctx.Bool("zip")}
+					applyRememberedSendOptions(ctx, &options, croc.Options{NoCompress: true, ZipFolder: true})
+					if options.NoCompress != test.want {
+						t.Errorf("NoCompress = %v, want %v", options.NoCompress, test.want)
+					}
+					if options.ZipFolder != test.want {
+						t.Errorf("ZipFolder = %v, want %v", options.ZipFolder, test.want)
+					}
+					return nil
+				}
+				if err := app.Run(test.args); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			t.Fatal("send command not found")
+		})
+	}
+}
+
 func TestApplyRememberedSendOptionsTransport(t *testing.T) {
 	for _, test := range []struct {
 		name       string
@@ -1150,6 +1351,59 @@ func TestApplyRememberedSendOptionsTransport(t *testing.T) {
 	}
 }
 
+func TestApplyRememberedReceiveOptions(t *testing.T) {
+	tests := []struct {
+		name       string
+		args       []string
+		remembered croc.Options
+		want       croc.Options
+	}{
+		{
+			name:       "inherits remembered stdout ask confirm quiet",
+			args:       []string{"croc"},
+			remembered: croc.Options{Stdout: true, Ask: true, Confirm: true, Quiet: true},
+			want:       croc.Options{Stdout: true, Ask: true, Confirm: true, Quiet: true},
+		},
+		{
+			name:       "explicit false overrides remembered true",
+			args:       []string{"croc", "--stdout=false", "--ask=false", "--confirm=false", "--quiet=false"},
+			remembered: croc.Options{Stdout: true, Ask: true, Confirm: true, Quiet: true},
+			want:       croc.Options{},
+		},
+		{
+			name:       "explicit true overrides remembered false",
+			args:       []string{"croc", "--stdout", "--ask", "--confirm", "--quiet"},
+			remembered: croc.Options{},
+			want:       croc.Options{Stdout: true, Ask: true, Confirm: true, Quiet: true},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := newApp()
+			var got croc.Options
+			app.Action = func(ctx *cli.Context) error {
+				got = croc.Options{
+					Stdout:  ctx.Bool("stdout"),
+					Ask:     ctx.Bool("ask"),
+					Confirm: ctx.Bool("confirm"),
+					Quiet:   ctx.Bool("quiet"),
+				}
+				applyRememberedReceiveOptions(ctx, &got, tt.remembered)
+				return nil
+			}
+			if err := app.Run(tt.args); err != nil {
+				t.Fatalf("apply remembered receive options: %v", err)
+			}
+			if got.Stdout != tt.want.Stdout || got.Ask != tt.want.Ask || got.Confirm != tt.want.Confirm || got.Quiet != tt.want.Quiet {
+				t.Fatalf("stdout=%v ask=%v confirm=%v quiet=%v, want stdout=%v ask=%v confirm=%v quiet=%v",
+					got.Stdout, got.Ask, got.Confirm, got.Quiet,
+					tt.want.Stdout, tt.want.Ask, tt.want.Confirm, tt.want.Quiet)
+			}
+		})
+	}
+}
+
 func TestWriteTailcatRelayFallbackWarning(t *testing.T) {
 	for _, test := range []struct {
 		name       string
@@ -1167,6 +1421,40 @@ func TestWriteTailcatRelayFallbackWarning(t *testing.T) {
 			if got := output.String(); got != test.want {
 				t.Fatalf("warning output = %q; want %q", got, test.want)
 			}
+		})
+	}
+}
+
+func TestApplyRememberedSendOptionsThrottleUpload(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"inherits remembered upload limit", []string{"croc", "send"}, "500k"},
+		{"explicit limit overrides remembered upload limit", []string{"croc", "--throttleUpload", "200k", "send"}, "200k"},
+		{"explicit empty limit clears remembered upload limit", []string{"croc", "--throttleUpload=", "send"}, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			app := newApp()
+			for _, command := range app.Commands {
+				if command.Name != "send" {
+					continue
+				}
+				command.Action = func(ctx *cli.Context) error {
+					options := croc.Options{ThrottleUpload: ctx.String("throttleUpload")}
+					applyRememberedSendOptions(ctx, &options, croc.Options{ThrottleUpload: "500k"})
+					if options.ThrottleUpload != test.want {
+						t.Errorf("ThrottleUpload = %q, want %q", options.ThrottleUpload, test.want)
+					}
+					return nil
+				}
+				if err := app.Run(test.args); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			t.Fatal("send command not found")
 		})
 	}
 }

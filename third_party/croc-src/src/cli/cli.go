@@ -20,6 +20,7 @@ import (
 	"github.com/schollz/croc/v11/src/croc"
 	log "github.com/schollz/croc/v11/src/logger"
 	"github.com/schollz/croc/v11/src/models"
+	"github.com/schollz/croc/v11/src/pakekey"
 	"github.com/schollz/croc/v11/src/publicrelay"
 	"github.com/schollz/croc/v11/src/storeclient"
 	"github.com/schollz/croc/v11/src/tcp"
@@ -74,6 +75,9 @@ func newApp() *cli.App {
    Send a file with a custom code:
       croc send --code secret-code file.txt
 
+   Send a file with a random letter code:
+      croc send --letters file.txt
+
    Receive a file using code:
       croc secret-code
 
@@ -94,6 +98,7 @@ func newApp() *cli.App {
 			Flags: append([]cli.Flag{
 				&cli.BoolFlag{Name: "zip", Usage: "zip folder before sending"},
 				&cli.StringFlag{Name: "code", Aliases: []string{"c"}, Usage: "codephrase used to connect to relay (at least 6 characters)"},
+				&cli.BoolFlag{Name: "letters", Usage: "generate three groups of eight random lowercase letters when no code is supplied"},
 				&cli.StringFlag{Name: "transport", Value: string(croc.TransportAuto), Usage: "sender file data transport (auto, derp, relay)"},
 				&cli.StringFlag{Name: "hash", Value: "xxhash", Usage: "hash algorithm (xxhash, imohash, md5, highway)"},
 				&cli.StringFlag{Name: "text", Aliases: []string{"t"}, Usage: "send some text"},
@@ -118,6 +123,9 @@ func newApp() *cli.App {
 			Description: "store regular files with a download limit and expiration",
 			ArgsUsage:   "[filename(s)]",
 			Flags: append(storedUploadFlags(""),
+				&cli.StringFlag{Name: "socks5", Value: "", Usage: "SOCKS5 proxy address (relay DNS is resolved by the proxy)", EnvVars: []string{"SOCKS5_PROXY"}},
+				&cli.StringFlag{Name: "connect", Value: "", Usage: "add a http proxy", EnvVars: []string{"HTTP_PROXY"}},
+
 				&cli.BoolFlag{Name: "qrcode", Aliases: []string{"qr"}, Usage: "show the web receive URL as a qrcode"},
 			),
 			HelpName: "croc store",
@@ -142,12 +150,13 @@ func newApp() *cli.App {
 		{
 			Name:        "update",
 			Aliases:     []string{"upgrade"},
-			Usage:       "check for and safely install a newer croc release",
-			Description: "self-update official standalone installs; show package-manager guidance for other installs",
+			Usage:       "prepare croc-update to install the latest croc release",
+			Description: "install or update the adjacent croc-update utility, then print the command to update croc; package-managed installs use their package manager",
 			Flags: []cli.Flag{
 				&cli.BoolFlag{Name: "check", Usage: "check for a newer release without installing it"},
-				&cli.BoolFlag{Name: "yes", Usage: "install without prompting when self-update is safe"},
+				&cli.BoolFlag{Name: "yes", Usage: "install the updater without confirmation (OS authentication may still be required)"},
 				&cli.BoolFlag{Name: "register-installer", Hidden: true},
+				&cli.StringFlag{Name: "internal-install-version", Hidden: true},
 			},
 			HelpName: "croc update",
 			Action:   updateCommand,
@@ -165,6 +174,8 @@ func newApp() *cli.App {
 				&cli.IntFlag{Name: "transfers", Value: 5, Usage: "number of ports to use for relay"},
 				&cli.IntFlag{Name: "max-rooms-open", Value: tcp.DEFAULT_MAX_ROOMS_OPEN, Usage: "maximum waiting rooms per relay port", EnvVars: []string{"CROC_MAX_ROOMS_OPEN"}},
 				&cli.IntFlag{Name: "max-pending-handshakes", Value: tcp.DEFAULT_MAX_PENDING_HANDSHAKES, Usage: "maximum incomplete handshakes per relay port", EnvVars: []string{"CROC_MAX_PENDING_HANDSHAKES"}},
+				&cli.IntFlag{Name: "max-pending-handshakes-per-source", Value: tcp.DEFAULT_MAX_PENDING_HANDSHAKES_PER_SOURCE, Usage: "maximum incomplete handshakes per source IP per relay port", EnvVars: []string{"CROC_MAX_PENDING_HANDSHAKES_PER_SOURCE"}},
+				&cli.DurationFlag{Name: "first-message-timeout", Value: tcp.DEFAULT_FIRST_MESSAGE_TIMEOUT, Usage: "maximum time from accepting a connection to its first complete protocol message", EnvVars: []string{"CROC_FIRST_MESSAGE_TIMEOUT"}},
 				&cli.DurationFlag{Name: "handshake-timeout", Value: tcp.DEFAULT_HANDSHAKE_TIMEOUT, Usage: "maximum time for an initial relay handshake", EnvVars: []string{"CROC_HANDSHAKE_TIMEOUT"}},
 				&cli.IntFlag{Name: "source-join-limit", Value: tcp.DEFAULT_SOURCE_JOIN_LIMIT, Usage: "maximum room joins per source IP in the admission window", EnvVars: []string{"CROC_SOURCE_JOIN_LIMIT"}},
 				&cli.IntFlag{Name: "room-join-limit", Value: tcp.DEFAULT_ROOM_JOIN_LIMIT, Usage: "maximum joins per room in the admission window", EnvVars: []string{"CROC_ROOM_JOIN_LIMIT"}},
@@ -190,26 +201,29 @@ func newApp() *cli.App {
 		&cli.BoolFlag{Name: "classic", Usage: "toggle between the classic mode (insecure due to local attack vector) and new mode (secure)"},
 		&cli.BoolFlag{Name: "remember", Usage: "save these settings to reuse next time"},
 		&cli.BoolFlag{Name: "debug", Usage: "toggle debug mode"},
-		&cli.BoolFlag{Name: "yes", Usage: "automatically agree to all prompts"},
+		&cli.BoolFlag{Name: "yes", Usage: "automatically agree to file prompts; SAS comparison still requires approval"},
 		&cli.BoolFlag{Name: "stdout", Usage: "redirect file to stdout"},
 		&cli.BoolFlag{Name: "no-compress", Usage: "disable compression"},
 		&cli.BoolFlag{Name: "ask", Usage: "make sure sender and recipient are prompted"},
+		&cli.BoolFlag{Name: "confirm", Usage: "require both users to compare two verification words before transfer"},
 		&cli.BoolFlag{Name: "local", Usage: "force to use only local connections"},
 		&cli.BoolFlag{Name: "ignore-stdin", Usage: "ignore piped stdin"},
 		&cli.BoolFlag{Name: "overwrite", Usage: "do not prompt to overwrite or resume"},
 		&cli.BoolFlag{Name: "rename", Usage: "receive files that already exist under a new name instead of prompting"},
 		&cli.BoolFlag{Name: "testing", Usage: "flag for testing purposes"},
-		&cli.BoolFlag{Name: "quiet", Usage: "disable all output"},
+		&cli.BoolFlag{Name: "quiet", Usage: "disable output except required SAS verification"},
 		&cli.BoolFlag{Name: "disable-clipboard", Usage: "disable copy to clipboard"},
 		&cli.BoolFlag{Name: "extended-clipboard", Usage: "copy full command with secret as env variable to clipboard"},
+		&cli.BoolFlag{Name: "no-update-check", Usage: "skip the update check on send and receive", EnvVars: []string{"CROC_NO_UPDATE_CHECK"}},
 		&cli.StringFlag{Name: "revoke", Usage: "revoke a stored transfer using its local sender receipt"},
 		&cli.StringFlag{Name: "multicast", Value: "239.255.255.250", Usage: "multicast address to use for local discovery"},
-		&cli.StringFlag{Name: "curve", Value: "p256", Usage: "choose an encryption curve (" + strings.Join(pake.AvailableCurves(), ", ") + ")"},
+		&cli.StringFlag{Name: "curve", Value: pakekey.DefaultCurve, Usage: "choose a peer key-exchange curve (" + strings.Join(pake.AvailableCurves(), ", ") + ")"},
 		&cli.StringFlag{Name: "ip", Value: "", Usage: "set sender ip if known e.g. 10.0.0.1:9009, [::1]:9009"},
 		&cli.StringFlag{Name: "relay", Value: models.DEFAULT_RELAY, Usage: "address of the relay", EnvVars: []string{"CROC_RELAY"}},
 		&cli.StringFlag{Name: "relay6", Value: models.DEFAULT_RELAY6, Usage: "ipv6 address of the relay", EnvVars: []string{"CROC_RELAY6"}},
 		&cli.StringFlag{Name: "out", Value: ".", Usage: "specify an output folder to receive the file"},
 		&cli.StringFlag{Name: "pass", Value: models.DEFAULT_PASSPHRASE, Usage: "password for the relay", EnvVars: []string{"CROC_PASS"}},
+		&cli.StringFlag{Name: "web-url", Value: "https://getcroc.com", Usage: "web client origin for the receive link and QR code", EnvVars: []string{"CROC_WEB_URL"}},
 		&cli.StringFlag{Name: "socks5", Value: "", Usage: "SOCKS5 proxy address (relay DNS is resolved by the proxy)", EnvVars: []string{"SOCKS5_PROXY"}},
 		&cli.StringFlag{Name: "connect", Value: "", Usage: "add a http proxy", EnvVars: []string{"HTTP_PROXY"}},
 		&cli.StringFlag{Name: "throttleUpload", Value: "", Usage: "throttle the upload speed e.g. 500k"},
@@ -222,6 +236,8 @@ func newApp() *cli.App {
 			return errors.New("the web server has moved to the standalone croc-web binary")
 		}
 		if c.IsSet("revoke") {
+			comm.Socks5Proxy = c.String("socks5")
+			comm.HttpProxy = c.String("connect")
 			return revokeStored(c, c.String("revoke"))
 		}
 
@@ -394,6 +410,19 @@ func resolveSendSharedSecret(sharedSecret, envSecret string) string {
 	return sharedSecret
 }
 
+func generateSendCode(letters bool, relayIndex int, publicRelayMode bool) (string, error) {
+	if publicRelayMode {
+		if letters {
+			return codephrase.GenerateLettersForRelay(relayIndex, len(publicrelay.Relays()))
+		}
+		return codephrase.GenerateForRelay(relayIndex, len(publicrelay.Relays()))
+	}
+	if letters {
+		return codephrase.GenerateLetters()
+	}
+	return codephrase.Generate()
+}
+
 func usesPublicRelay(c *cli.Context, options croc.Options) bool {
 	return !c.IsSet("relay") &&
 		!c.IsSet("relay6") &&
@@ -546,11 +575,20 @@ func applyRememberedSendOptions(c *cli.Context, options *croc.Options, remembere
 	if !c.IsSet("hash") {
 		options.HashAlgorithm = remembered.HashAlgorithm
 	}
+	if !c.IsSet("no-compress") {
+		options.NoCompress = remembered.NoCompress
+	}
+	if !c.IsSet("zip") {
+		options.ZipFolder = remembered.ZipFolder
+	}
 	if !c.IsSet("git") {
 		options.GitIgnore = remembered.GitIgnore
 	}
 	if !c.IsSet("disable-clipboard") {
 		options.DisableClipboard = remembered.DisableClipboard
+	}
+	if !c.IsSet("throttleUpload") {
+		options.ThrottleUpload = remembered.ThrottleUpload
 	}
 	if !c.IsSet("transport") && remembered.Transport != "" {
 		options.Transport = remembered.Transport
@@ -593,7 +631,7 @@ func parseRelayPorts(portsFlag string) []string {
 }
 
 func send(c *cli.Context) (err error) {
-	finishVersionCheck := startTransferVersionCheck(c)
+	finishVersionCheck := startTransferVersionCheck(c, getSendConfigFile(false))
 	defer finishVersionCheck()
 
 	setDebugLevel(c)
@@ -608,6 +646,9 @@ func send(c *cli.Context) (err error) {
 		return errors.New("--transport must be auto for stored transfers")
 	}
 	if stored {
+		if c.Bool("letters") {
+			return errors.New("--letters applies to live-transfer codes and cannot be combined with --store")
+		}
 		return sendStored(c)
 	}
 
@@ -652,8 +693,11 @@ func send(c *cli.Context) (err error) {
 		IgnoreStdin:       c.Bool("ignore-stdin"),
 		RelayPorts:        ports,
 		Ask:               c.Bool("ask"),
+		Confirm:           c.Bool("confirm"),
+		VerifySAS:         newSASTerminalVerifier(os.Stderr),
 		NoMultiplexing:    c.Bool("no-multi"),
 		RelayPassword:     determinePass(c),
+		WebOrigin:         c.String("web-url"),
 		SendingText:       c.String("text") != "",
 		NoCompress:        c.Bool("no-compress"),
 		Overwrite:         c.Bool("overwrite"),
@@ -670,6 +714,7 @@ func send(c *cli.Context) (err error) {
 		Quiet:             c.Bool("quiet"),
 		DisableClipboard:  c.Bool("disable-clipboard"),
 		ExtendedClipboard: c.Bool("extended-clipboard"),
+		NoUpdateCheck:     c.Bool("no-update-check"),
 		Transport:         transport,
 	}
 	if crocOptions.RelayAddress != models.DEFAULT_RELAY {
@@ -701,8 +746,12 @@ func send(c *cli.Context) (err error) {
 	publicRelayMode := usesPublicRelay(c, crocOptions)
 
 	var fnames []string
-	stat, _ := os.Stdin.Stat()
-	if ((stat.Mode() & os.ModeCharDevice) == 0) && !c.Bool("ignore-stdin") {
+	stdinIsPipe := false
+	if !c.Bool("ignore-stdin") && os.Stdin != nil {
+		stat, statErr := os.Stdin.Stat()
+		stdinIsPipe = statErr == nil && stat != nil && (stat.Mode()&os.ModeCharDevice) == 0
+	}
+	if stdinIsPipe {
 		fnames, err = getStdinContext(c.Context)
 		if err != nil {
 			return
@@ -757,21 +806,21 @@ Or you can go back to the classic croc behavior by enabling classic mode:
 
 	generatedPublicCode := len(crocOptions.SharedSecret) == 0 && publicRelayMode
 	if len(crocOptions.SharedSecret) == 0 {
+		var relayIndex int
 		if publicRelayMode {
-			var relayIndex int
 			relayIndex, err = selectPublicRelay(c.Context, tcp.MeasureServerLatencyContext)
 			if err != nil {
 				return err
 			}
-			crocOptions.SharedSecret, err = codephrase.GenerateForRelay(relayIndex, len(publicrelay.Relays()))
-			if err == nil {
-				err = assignPublicRelay(&crocOptions, relayIndex)
-			}
-		} else {
-			crocOptions.SharedSecret, err = codephrase.Generate()
 		}
+		crocOptions.SharedSecret, err = generateSendCode(c.Bool("letters"), relayIndex, publicRelayMode)
 		if err != nil {
 			return fmt.Errorf("could not generate code phrase: %w", err)
+		}
+		if publicRelayMode {
+			if err = assignPublicRelay(&crocOptions, relayIndex); err != nil {
+				return err
+			}
 		}
 	} else if publicRelayMode {
 		if err = assignPublicRelayForCode(&crocOptions); err != nil {
@@ -958,8 +1007,54 @@ func saveConfig(c *cli.Context, crocOptions croc.Options) {
 	}
 }
 
+func applyRememberedReceiveOptions(c *cli.Context, options *croc.Options, remembered croc.Options) {
+	// update anything that isn't explicitly Globally set
+	if !c.IsSet("yes") {
+		options.NoPrompt = remembered.NoPrompt
+	}
+	if options.SharedSecret == "" {
+		options.SharedSecret = remembered.SharedSecret
+	}
+	if !c.IsSet("pass") && remembered.RelayPassword != "" {
+		options.RelayPassword = remembered.RelayPassword
+	}
+	if !c.IsSet("overwrite") {
+		options.Overwrite = remembered.Overwrite
+	}
+	if !c.IsSet("rename") {
+		options.Rename = remembered.Rename
+	}
+	if !c.IsSet("curve") && remembered.Curve != "" {
+		options.Curve = remembered.Curve
+	}
+	if !c.IsSet("local") {
+		options.OnlyLocal = remembered.OnlyLocal
+	}
+	if !c.IsSet("relay") && strings.HasPrefix(remembered.RelayAddress, "non-default:") {
+		rememberedAddr := strings.TrimPrefix(remembered.RelayAddress, "non-default:")
+		options.RelayAddress = strings.TrimSpace(rememberedAddr)
+	}
+	if !c.IsSet("relay6") && strings.HasPrefix(remembered.RelayAddress6, "non-default:") {
+		rememberedAddr := strings.TrimPrefix(remembered.RelayAddress6, "non-default:")
+		options.RelayAddress6 = strings.TrimSpace(rememberedAddr)
+	}
+	if !c.IsSet("stdout") {
+		options.Stdout = remembered.Stdout
+	}
+	if !c.IsSet("ask") {
+		options.Ask = remembered.Ask
+	}
+	if !c.IsSet("confirm") {
+		options.Confirm = remembered.Confirm
+	}
+	if !c.IsSet("quiet") {
+		options.Quiet = remembered.Quiet
+	}
+}
+
 func receive(c *cli.Context) (err error) {
-	finishVersionCheck := startTransferVersionCheck(c)
+	rememberedConfigFile, _ := getReceiveConfigFile(false)
+	finishVersionCheck := startTransferVersionCheck(c, rememberedConfigFile)
 	defer finishVersionCheck()
 
 	comm.Socks5Proxy = c.String("socks5")
@@ -977,6 +1072,8 @@ func receive(c *cli.Context) (err error) {
 		RelayAddress6:     c.String("relay6"),
 		Stdout:            c.Bool("stdout"),
 		Ask:               c.Bool("ask"),
+		Confirm:           c.Bool("confirm"),
+		VerifySAS:         newSASTerminalVerifier(os.Stderr),
 		RelayPassword:     determinePass(c),
 		OnlyLocal:         c.Bool("local"),
 		IP:                c.String("ip"),
@@ -988,6 +1085,7 @@ func receive(c *cli.Context) (err error) {
 		Quiet:             c.Bool("quiet"),
 		DisableClipboard:  c.Bool("disable-clipboard"),
 		ExtendedClipboard: c.Bool("extended-clipboard"),
+		NoUpdateCheck:     c.Bool("no-update-check"),
 		Transport:         croc.TransportAuto,
 	}
 	if crocOptions.RelayAddress != models.DEFAULT_RELAY {
@@ -1040,38 +1138,7 @@ Run croc with no argument and paste the link at the prompt, or use:
 			log.Error(err)
 			return
 		}
-		// update anything that isn't explicitly Globally set
-		if !c.IsSet("yes") {
-			crocOptions.NoPrompt = rememberedOptions.NoPrompt
-		}
-		if crocOptions.SharedSecret == "" {
-			crocOptions.SharedSecret = rememberedOptions.SharedSecret
-		}
-		if !c.IsSet("pass") && rememberedOptions.RelayPassword != "" {
-			crocOptions.RelayPassword = rememberedOptions.RelayPassword
-		}
-		if !c.IsSet("overwrite") {
-			crocOptions.Overwrite = rememberedOptions.Overwrite
-		}
-		if !c.IsSet("rename") {
-			crocOptions.Rename = rememberedOptions.Rename
-		}
-		if !c.IsSet("curve") && rememberedOptions.Curve != "" {
-			crocOptions.Curve = rememberedOptions.Curve
-		}
-		if !c.IsSet("local") {
-			crocOptions.OnlyLocal = rememberedOptions.OnlyLocal
-		}
-		if !c.IsSet("relay") && strings.HasPrefix(rememberedOptions.RelayAddress, "non-default:") {
-			var rememberedAddr = strings.TrimPrefix(rememberedOptions.RelayAddress, "non-default:")
-			rememberedAddr = strings.TrimSpace(rememberedAddr)
-			crocOptions.RelayAddress = rememberedAddr
-		}
-		if !c.IsSet("relay6") && strings.HasPrefix(rememberedOptions.RelayAddress6, "non-default:") {
-			var rememberedAddr = strings.TrimPrefix(rememberedOptions.RelayAddress6, "non-default:")
-			rememberedAddr = strings.TrimSpace(rememberedAddr)
-			crocOptions.RelayAddress6 = rememberedAddr
-		}
+		applyRememberedReceiveOptions(c, &crocOptions, rememberedOptions)
 	}
 	publicRelayMode := usesPublicRelay(c, crocOptions)
 
@@ -1153,6 +1220,14 @@ func relay(c *cli.Context) (err error) {
 	if maxPendingHandshakes <= 0 {
 		return fmt.Errorf("--max-pending-handshakes must be positive")
 	}
+	maxPendingHandshakesPerSource := c.Int("max-pending-handshakes-per-source")
+	if maxPendingHandshakesPerSource <= 0 {
+		return fmt.Errorf("--max-pending-handshakes-per-source must be positive")
+	}
+	firstMessageTimeout := c.Duration("first-message-timeout")
+	if firstMessageTimeout <= 0 {
+		return fmt.Errorf("--first-message-timeout must be positive")
+	}
 	handshakeTimeout := c.Duration("handshake-timeout")
 	if handshakeTimeout <= 0 {
 		return fmt.Errorf("--handshake-timeout must be positive")
@@ -1198,6 +1273,7 @@ func relay(c *cli.Context) (err error) {
 
 	var roomPaired func()
 	var roomProtocol func(tcp.RoomProtocol)
+	var relayEvent func(string)
 	umamiURL := strings.TrimSpace(os.Getenv("UMAMI_URL"))
 	umamiWebsiteID := strings.TrimSpace(os.Getenv("UMAMI_WEBSITE_ID"))
 	umamiSrc := strings.TrimSpace(os.Getenv("UMAMI_SRC"))
@@ -1222,6 +1298,9 @@ func relay(c *cli.Context) (err error) {
 					reporter.Track(eventName("ssh-rendezvous"))
 				}
 			}
+			relayEvent = func(event string) {
+				reporter.Track(eventName(event))
+			}
 		}
 	}
 
@@ -1242,9 +1321,12 @@ func relay(c *cli.Context) (err error) {
 				tcp.WithLogLevel(debugString),
 				tcp.WithMaxRoomsOpen(maxRoomsOpen),
 				tcp.WithMaxPendingHandshakes(maxPendingHandshakes),
+				tcp.WithMaxPendingHandshakesPerSource(maxPendingHandshakesPerSource),
+				tcp.WithFirstMessageTimeout(firstMessageTimeout),
 				tcp.WithHandshakeTimeout(handshakeTimeout),
 				tcp.WithAdmissionLimits(sourceJoinLimit, roomJoinLimit, joinLimitWindow),
 				tcp.WithFastAdmission(capabilitySet),
+				tcp.WithRelayEventCallback(relayEvent),
 				tcp.WithCtx(c.Context),
 			)
 			if err != nil {
@@ -1260,9 +1342,12 @@ func relay(c *cli.Context) (err error) {
 		tcp.WithLogLevel(debugString),
 		tcp.WithMaxRoomsOpen(maxRoomsOpen),
 		tcp.WithMaxPendingHandshakes(maxPendingHandshakes),
+		tcp.WithMaxPendingHandshakesPerSource(maxPendingHandshakesPerSource),
+		tcp.WithFirstMessageTimeout(firstMessageTimeout),
 		tcp.WithHandshakeTimeout(handshakeTimeout),
 		tcp.WithAdmissionLimits(sourceJoinLimit, roomJoinLimit, joinLimitWindow),
 		tcp.WithFastAdmission(capabilitySet),
+		tcp.WithRelayEventCallback(relayEvent),
 		tcp.WithCtx(c.Context),
 		tcp.WithRoomPairedCallback(roomPaired),
 		tcp.WithRoomProtocolCallback(roomProtocol),

@@ -272,11 +272,6 @@ type TransportProtocol interface {
 	// NewRawEndpoint creates a new raw endpoint of the transport protocol.
 	NewRawEndpoint(netProto tcpip.NetworkProtocolNumber, waitQueue *waiter.Queue) (tcpip.Endpoint, tcpip.Error)
 
-	// MinimumPacketSize returns the minimum valid packet size of this
-	// transport protocol. The stack automatically drops any packets smaller
-	// than this targeted at this protocol.
-	MinimumPacketSize() int
-
 	// ParsePorts returns the source and destination ports stored in a
 	// packet of this protocol.
 	ParsePorts(b []byte) (src, dst uint16, err tcpip.Error)
@@ -317,8 +312,7 @@ type TransportProtocol interface {
 	Restore()
 
 	// Parse sets pkt.TransportHeader and trims pkt.Data appropriately. It does
-	// neither and returns false if pkt.Data is too small, i.e. pkt.Data.Size() <
-	// MinimumPacketSize()
+	// neither and returns false if pkt.Data is too small to hold the header.
 	Parse(pkt *PacketBuffer) (ok bool)
 }
 
@@ -524,6 +518,27 @@ type AddressProperties struct {
 	// forever; hence the term temporary.
 	Temporary bool
 	Disp      AddressDispatcher
+}
+
+// AddressInfo contains information about an address assigned to an
+// AddressableEndpoint.
+type AddressInfo struct {
+	AddressWithPrefix tcpip.AddressWithPrefix
+
+	// Permanent is true if the address is configured with an infinite valid
+	// lifetime and is not a temporary (RFC 4941) address.
+	Permanent bool
+}
+
+// ProtocolAddressInfo contains information about a protocol address assigned to
+// a NIC.
+type ProtocolAddressInfo struct {
+	Protocol tcpip.NetworkProtocolNumber
+	tcpip.AddressWithPrefix
+
+	// Permanent is true if the address is configured with an infinite valid
+	// lifetime and is not a temporary (RFC 4941) address.
+	Permanent bool
 }
 
 // AddressAssignmentState is an address' assignment state.
@@ -782,6 +797,10 @@ type AddressableEndpoint interface {
 
 	// PermanentAddresses returns all the permanent addresses.
 	PermanentAddresses() []tcpip.AddressWithPrefix
+
+	// AddressInfos returns all configured address endpoints, including tentative
+	// endpoints, but excluding expired endpoints and one-off temporary endpoints.
+	AddressInfos() []AddressInfo
 }
 
 // NDPEndpoint is a network endpoint that supports NDP.
@@ -821,6 +840,10 @@ type NetworkInterface interface {
 	// When in spoofing mode, the interface should consider all addresses as
 	// assigned to it.
 	Spoofing() bool
+
+	// AllowExternalIPv4LoopbackTraffic returns true if IPv4 loopback packets
+	// should be accepted from external networks on this interface.
+	AllowExternalIPv4LoopbackTraffic() bool
 
 	// PrimaryAddress returns the primary address associated with the interface.
 	//
@@ -922,6 +945,15 @@ type NetworkEndpoint interface {
 	Stats() NetworkEndpointStats
 }
 
+// RestorableNetworkEndpoint is a network endpoint that needs to restore state
+// after being loaded from a checkpoint.
+type RestorableNetworkEndpoint interface {
+	NetworkEndpoint
+
+	// Restore restores the network endpoint after a checkpoint load.
+	Restore()
+}
+
 // NetworkEndpointStats is the interface implemented by each network endpoint
 // stats struct.
 type NetworkEndpointStats interface {
@@ -972,11 +1004,6 @@ type MulticastForwardingNetworkEndpoint interface {
 type NetworkProtocol interface {
 	// Number returns the network protocol number.
 	Number() tcpip.NetworkProtocolNumber
-
-	// MinimumPacketSize returns the minimum valid packet size of this
-	// network protocol. The stack automatically drops any packets smaller
-	// than this targeted at this protocol.
-	MinimumPacketSize() int
 
 	// ParseAddresses returns the source and destination addresses stored in a
 	// packet of this protocol.
@@ -1498,7 +1525,3 @@ type GSOEndpoint interface {
 	// SupportedGSO returns the supported segmentation offloading.
 	SupportedGSO() SupportedGSO
 }
-
-// GVisorGSOMaxSize is a maximum allowed size of a software GSO segment.
-// This isn't a hard limit, because it is never set into packet headers.
-const GVisorGSOMaxSize = 1 << 16

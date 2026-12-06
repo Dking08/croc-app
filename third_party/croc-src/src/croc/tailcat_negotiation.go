@@ -9,10 +9,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/schollz/croc/v11/src/bundle"
 	"github.com/schollz/croc/v11/src/comm"
 	log "github.com/schollz/croc/v11/src/logger"
 	"github.com/schollz/croc/v11/src/message"
 	"github.com/schollz/croc/v11/src/redact"
+	"github.com/schollz/croc/v11/src/sas"
 )
 
 const (
@@ -209,7 +211,7 @@ func (c *Client) activateSecureChannel(attempt *transferAttemptState) (err error
 }
 
 func (c *Client) pakeFeatures() []string {
-	features := []string{inlinePeerMetadataFeature, progressiveFileHashFeature, chunkedFileInfoFeature, stagedTransportFeature, implicitTailcatReadyFeature}
+	features := []string{sas.Feature, inlinePeerMetadataFeature, progressiveFileHashFeature, chunkedFileInfoFeature, stagedTransportFeature, implicitTailcatReadyFeature, bundle.Feature, bundle.NativeFeature}
 	if !c.localTailcatSupported() {
 		return features
 	}
@@ -303,12 +305,6 @@ func (c *Client) startTailcatPreparation() {
 		c.tailcat.prepareReady = make(chan struct{})
 		go func() {
 			defer close(c.tailcat.prepareReady)
-			defer func() {
-				if r := recover(); r != nil {
-					c.tailcat.prepareErr = fmt.Errorf("tailcat prepare panic: %v", r)
-					log.Debugf("Tailcat preparation panicked: %v", r)
-				}
-			}()
 			c.tailcat.prepared, c.tailcat.prepareErr = transport.Prepare(prepareCtx)
 			if c.tailcat.prepareErr != nil {
 				log.Debugf("Tailcat preparation failed: %v", c.tailcat.prepareErr)
@@ -371,7 +367,7 @@ func (c *Client) installTailcatBundle(bundle *tailcatDataBundle, cleanup func(),
 	attempt.finishTailcatSetup()
 	if !c.Options.IsSender {
 		for i := range bundle.connections {
-			go c.receiveData(i, c.connection(i+1), attempt)
+			c.startReceiveData(i, c.connection(i+1), attempt)
 		}
 	}
 	return nil

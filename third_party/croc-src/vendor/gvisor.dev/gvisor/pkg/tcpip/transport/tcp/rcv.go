@@ -21,6 +21,24 @@ import (
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/header"
 	"gvisor.dev/gvisor/pkg/tcpip/seqnum"
+	"gvisor.dev/gvisor/pkg/waiter"
+)
+
+// ackFlags are reasons to send the next ACK sooner, like Linux's ICSK_ACK_*
+// flags. They are cleared when an ACK is sent.
+type ackFlags uint8
+
+const (
+	// ackNow sends the next ACK without delay.
+	ackNow ackFlags = 1 << iota
+
+	// ackPushed is set when a segment smaller than rcvMSS or a pushed
+	// full-sized segment is received.
+	ackPushed
+
+	// ackPushed2 is set when more than one segment smaller than rcvMSS is
+	// received.
+	ackPushed2
 )
 
 // receiver holds the state necessary to receive TCP segments and turn them
@@ -49,9 +67,37 @@ type receiver struct {
 
 	// Time when the last ack was received.
 	lastRcvdAckTime tcpip.MonotonicTime
+
+	// delayedACK is whether ACKs may be delayed, from
+	// tcpip.TCPDelayedACKEnabled.
+	delayedACK bool
+
+	// quickAcks is the number of remaining ACKs to send without delay.
+	//
+	// TODO: Like Linux, send quick ACKs again after an idle period and
+	// when the peer retransmits.
+	quickAcks int
+
+	// rcvMSS estimates the payload size of full-sized segments from the peer.
+	rcvMSS int
+
+	// lastSegSize is the size of the last data segment if it was smaller
+	// than rcvMSS but may be full-sized, and 0 otherwise.
+	lastSegSize int
+
+	ackFlags ackFlags
+
+	// pingpong is set while the connection is interactive, so that responses
+	// are likely to carry ACKs, like Linux's pingpong mode.
+	pingpong bool
+
+	// Data sent before responseDeadline is a response to received data.
+	// Only received data extends the deadline.
+	responseDeadline tcpip.MonotonicTime
 }
 
 func newReceiver(ep *Endpoint, irs seqnum.Value, rcvWnd seqnum.Size, rcvWndScale uint8) *receiver {
+	now := ep.stack.Clock().NowMonotonic()
 	return &receiver{
 		ep: ep,
 		TCPReceiverState: TCPReceiverState{
@@ -59,25 +105,99 @@ func newReceiver(ep *Endpoint, irs seqnum.Value, rcvWnd seqnum.Size, rcvWndScale
 			RcvAcc:      irs.Add(rcvWnd + 1),
 			RcvWndScale: rcvWndScale,
 		},
-		rcvWnd:          rcvWnd,
-		rcvWUP:          irs + 1,
-		lastRcvdAckTime: ep.stack.Clock().NowMonotonic(),
+		rcvWnd:           rcvWnd,
+		rcvWUP:           irs + 1,
+		lastRcvdAckTime:  now,
+		delayedACK:       ep.protocol.delayedACKEnabled(),
+		quickAcks:        maxQuickAcks,
+		rcvMSS:           min(int(ep.amss), header.TCPDefaultMSS),
+		pingpong:         !ep.ops.GetQuickAck(),
+		responseDeadline: now,
 	}
+}
+
+// shouldDelayAck returns whether the ACK for in-order data received since the
+// last ACK can be delayed so that a response may carry it, like Linux does.
+//
+// +checklocks:r.ep.mu
+func (r *receiver) shouldDelayAck() bool {
+	if !r.delayedACK {
+		return false
+	}
+	if r.quickAcks > 0 && !r.pingpong {
+		r.quickAcks--
+		return false
+	}
+	// Acknowledge more than one full-sized segment (RFC 5681 section 4.2)
+	// and out-of-order data immediately.
+	unacked := int(r.ep.snd.MaxSentAck.Size(r.RcvNxt))
+	return unacked <= r.rcvMSS && len(r.pendingRcvdSegments) == 0 && r.ackFlags&ackNow == 0
+}
+
+// ackAfterRead sends a delayed ACK after the application reads data, like
+// Linux's tcp_cleanup_rbuf(). The peer may wait for the ACK of a pushed or
+// small segment, for example because of Nagle's algorithm. Unless the
+// connection is interactive, no response is likely to carry the ACK.
+//
+// +checklocks:r.ep.mu
+func (r *receiver) ackAfterRead() {
+	if r.RcvNxt == r.ep.snd.MaxSentAck {
+		return
+	}
+	unacked := int(r.ep.snd.MaxSentAck.Size(r.RcvNxt))
+	pushed := r.ackFlags&ackPushed2 != 0 || (r.ackFlags&ackPushed != 0 && !r.pingpong)
+	if unacked > r.rcvMSS || (pushed && r.ep.receiveBufferUsed() == 0) {
+		r.ep.snd.sendAck()
+	}
+}
+
+// measureRcvMSS updates rcvMSS and ackFlags from the size of a received data
+// segment, like Linux's tcp_measure_rcv_mss().
+//
+// +checklocks:r.ep.mu
+func (r *receiver) measureRcvMSS(s *segment) {
+	lastSegSize := r.lastSegSize
+	r.lastSegSize = 0
+	size := s.payloadSize()
+	if s.pkt.GROSegmentSize != 0 {
+		size = int(s.pkt.GROSegmentSize)
+	}
+	if size >= r.rcvMSS {
+		r.rcvMSS = min(size, int(r.ep.amss))
+		// A full-sized segment that ends a write.
+		if s.flags.Contains(header.TCPFlagPsh) {
+			r.ackFlags |= ackPushed
+		}
+		return
+	}
+
+	// A smaller segment may be full-sized if it is large or does not end a
+	// write. Count its options other than timestamps, because SACK blocks
+	// reduce the payload of full-sized segments. Two such segments of the
+	// same size in sequence set a new rcvMSS.
+	size += len(s.options)
+	if size >= header.TCPDefaultMSS || (size >= header.TCPMinimumMSS &&
+		!s.flags.Intersects(header.TCPFlagFin|header.TCPFlagSyn|header.TCPFlagPsh|header.TCPFlagUrg)) {
+		if r.ep.SendTSOk {
+			// The timestamp option and two NOPs.
+			size -= header.TCPOptionTSLength + 2
+		}
+		r.lastSegSize = size
+		if size == lastSegSize {
+			r.rcvMSS = size
+			return
+		}
+	}
+	if r.ackFlags&ackPushed != 0 {
+		r.ackFlags |= ackPushed2
+	}
+	r.ackFlags |= ackPushed
 }
 
 // acceptable checks if the segment sequence number range is acceptable
 // according to the table on page 26 of RFC 793.
 func (r *receiver) acceptable(segSeq seqnum.Value, segLen seqnum.Size) bool {
-	// r.rcvWnd could be much larger than the window size we advertised in our
-	// outgoing packets, we should use what we have advertised for acceptability
-	// test.
-	scaledWindowSize := r.rcvWnd >> r.RcvWndScale
-	if scaledWindowSize > math.MaxUint16 {
-		// This is what we actually put in the Window field.
-		scaledWindowSize = math.MaxUint16
-	}
-	advertisedWindowSize := scaledWindowSize << r.RcvWndScale
-	return header.Acceptable(segSeq, segLen, r.RcvNxt, r.RcvNxt.Add(advertisedWindowSize))
+	return header.Acceptable(segSeq, segLen, r.RcvNxt, r.RcvNxt.Add(r.rcvWnd))
 }
 
 // currentWindow returns the available space in the window that was advertised
@@ -127,19 +247,7 @@ func (r *receiver) getSendParams() (RcvNxt seqnum.Value, rcvWnd seqnum.Size) {
 	// edge, as we are still advertising a window that we think can be serviced.
 	toGrow := unackLen >= SegOverheadSize || bufUsed <= r.prevBufUsed
 
-	// Update RcvAcc only if new window is > previously advertised window. We
-	// should never shrink the acceptable sequence space once it has been
-	// advertised the peer. If we shrink the acceptable sequence space then we
-	// would end up dropping bytes that might already be in flight.
-	// ====================================================  sequence space.
-	// ^             ^               ^                   ^
-	// rcvWUP       RcvNxt         RcvAcc          new RcvAcc
-	//               <=====curWnd ===>
-	//               <========= newWnd > curWnd ========= >
-	if r.RcvNxt.Add(curWnd).LessThan(r.RcvNxt.Add(newWnd)) && toGrow {
-		// If the new window moves the right edge, then update RcvAcc.
-		r.RcvAcc = r.RcvNxt.Add(newWnd)
-	} else {
+	if !toGrow || newWnd <= curWnd {
 		if newWnd == 0 {
 			// newWnd is zero but we can't advertise a zero as it would cause window
 			// to shrink so just increment a metric to record this event.
@@ -159,26 +267,22 @@ func (r *receiver) getSendParams() (RcvNxt seqnum.Value, rcvWnd seqnum.Size) {
 		r.ep.rcvQueueMu.Unlock()
 	}
 
-	// Stash away the non-scaled receive window as we use it for measuring
-	// receiver's estimated RTT.
-	r.rcvWnd = newWnd
 	r.rcvWUP = r.RcvNxt
 	r.prevBufUsed = bufUsed
-	scaledWnd := r.rcvWnd >> r.RcvWndScale
+	scaledWnd := min(newWnd>>r.RcvWndScale, math.MaxUint16)
+	// Rounding down must not retract space offered to data already in flight.
+	// Linux's tcp_select_window() likewise rounds a retained window up.
+	if scaledWnd<<r.RcvWndScale < curWnd {
+		scaledWnd++
+	}
 	if scaledWnd == 0 {
 		// Increment a metric if we are advertising an actual zero window.
 		r.ep.stats.ReceiveErrors.ZeroRcvWindowState.Increment()
 	}
 
-	// If we started off with a window larger than what can he held in
-	// the 16bit window field, we ceil the value to the max value.
-	if scaledWnd > math.MaxUint16 {
-		scaledWnd = seqnum.Size(math.MaxUint16)
-
-		// Ensure that the stashed receive window always reflects what
-		// is being advertised.
-		r.rcvWnd = scaledWnd << r.RcvWndScale
-	}
+	// Remember the window as the peer decodes it.
+	r.rcvWnd = scaledWnd << r.RcvWndScale
+	r.RcvAcc = r.RcvNxt.Add(r.rcvWnd)
 	return r.RcvNxt, scaledWnd
 }
 
@@ -196,9 +300,10 @@ func (r *receiver) nonZeroWindow() {
 // wasn't ready to be consumed then.
 //
 // Returns true if the segment was consumed, false if it cannot be consumed
-// yet because of a missing segment.
+// yet because of a missing segment. If this segment closes the receive side,
+// include duplicate in the FIN ACK.
 // +checklocks:r.ep.mu
-func (r *receiver) consumeSegment(s *segment, segSeq seqnum.Value, segLen seqnum.Size) bool {
+func (r *receiver) consumeSegment(s *segment, segSeq seqnum.Value, segLen seqnum.Size, duplicate header.SACKBlock) bool {
 	if segLen > 0 {
 		// If the segment doesn't include the seqnum we're expecting to
 		// consume now, we're missing a segment. We cannot proceed until
@@ -249,8 +354,12 @@ func (r *receiver) consumeSegment(s *segment, segSeq seqnum.Value, segLen seqnum
 	if s.flags.Contains(header.TCPFlagFin) {
 		r.RcvNxt++
 
-		// Send ACK immediately.
-		r.ep.snd.sendAck()
+		// Send the FIN ACK before changing the endpoint state.
+		if duplicate.Start != duplicate.End {
+			r.ep.snd.sendDSACK(duplicate)
+		} else {
+			r.ep.snd.sendAck()
+		}
 
 		// Tell any readers that no more data will come.
 		r.closed = true
@@ -302,11 +411,10 @@ func (r *receiver) consumeSegment(s *segment, segSeq seqnum.Value, segLen seqnum
 		switch r.ep.EndpointState() {
 		case StateFinWait1:
 			r.ep.setEndpointState(StateFinWait2)
-			if e := r.ep; e.closed {
-				// The socket has been closed and we are in
-				// FIN-WAIT-2 so start the FIN-WAIT-2 timer.
-				e.finWait2Timer = e.stack.Clock().AfterFunc(e.tcpLingerTimeout, e.finWait2TimerExpired)
-			}
+			r.ep.maybeStartFinWait2TimerLocked()
+			// Wake up a lingering close, which waits until our FIN
+			// is acknowledged.
+			r.ep.waiterQueue.Notify(waiter.EventInternal)
 
 		case StateClosing:
 			r.ep.setEndpointState(StateTimeWait)
@@ -459,11 +567,28 @@ func (r *receiver) handleRcvdSegment(s *segment) (drop bool, err tcpip.Error) {
 	segLen := seqnum.Size(s.payloadSize())
 	segSeq := s.sequenceNumber
 
+	var duplicate header.SACKBlock
+	if r.ep.SACKPermitted && segSeq.LessThan(r.RcvNxt) {
+		// Report only the already-acknowledged prefix, including a FIN's
+		// sequence number (RFC 2883 section 4; Linux tcp_send_dupack()).
+		duplicate = header.SACKBlock{Start: segSeq, End: segSeq.Add(min(s.logicalLen(), segSeq.Size(r.RcvNxt)))}
+	}
+
 	// If the sequence number range is outside the acceptable range, just
 	// send an ACK and stop further processing of the segment.
 	// This is according to RFC 793, page 68.
 	if !r.acceptable(segSeq, segLen) {
-		r.ep.snd.maybeSendOutOfWindowAck(s)
+		// A zero-window probe at RCV.NXT is not acceptable, but RFC 7323
+		// section 4.3 rule 2 still updates TS.Recent from it so the ACK
+		// echoes the probe's TSval.
+		if segSeq == r.RcvNxt && r.ep.SendTSOk && s.parsedOptions.TS {
+			r.ep.updateRecentTimestamp(s.parsedOptions.TSVal, r.ep.snd.MaxSentAck, segSeq)
+		}
+		if duplicate.Start != duplicate.End {
+			r.ep.snd.sendDSACK(duplicate)
+		} else {
+			r.ep.snd.maybeSendOutOfWindowAck(s)
+		}
 		return true, nil
 	}
 
@@ -479,8 +604,13 @@ func (r *receiver) handleRcvdSegment(s *segment) (drop bool, err tcpip.Error) {
 	// records when it actually arrived (consumed by the user-timeout check).
 	r.lastRcvdAckTime = s.rcvdTime
 
+	if segLen > 0 {
+		r.responseDeadline = s.rcvdTime.Add(delayedAckTimeout)
+		r.measureRcvMSS(s)
+	}
+
 	// Defer segment processing if it can't be consumed now.
-	if !r.consumeSegment(s, segSeq, segLen) {
+	if !r.consumeSegment(s, segSeq, segLen, duplicate) {
 		if segLen > 0 || s.flags.Contains(header.TCPFlagFin) {
 			// We only store the segment if it's within our buffer
 			// size limit.
@@ -526,6 +656,7 @@ func (r *receiver) handleRcvdSegment(s *segment) (drop bool, err tcpip.Error) {
 	// By consuming the current segment, we may have filled a gap in the
 	// sequence number domain that allows pending segments to be consumed
 	// now. So try to do it.
+	hadGap := r.pendingRcvdSegments.Len() > 0
 	for !r.closed && r.pendingRcvdSegments.Len() > 0 {
 		s := r.pendingRcvdSegments[0]
 		segLen := seqnum.Size(s.payloadSize())
@@ -533,7 +664,7 @@ func (r *receiver) handleRcvdSegment(s *segment) (drop bool, err tcpip.Error) {
 
 		// Skip segment altogether if it has already been acknowledged.
 		if !segSeq.Add(segLen-1).LessThan(r.RcvNxt) &&
-			!r.consumeSegment(s, segSeq, segLen) {
+			!r.consumeSegment(s, segSeq, segLen, duplicate) {
 			break
 		}
 
@@ -542,6 +673,17 @@ func (r *receiver) handleRcvdSegment(s *segment) (drop bool, err tcpip.Error) {
 		r.PendingBufUsed -= s.segMemSize()
 		r.ep.rcvQueueMu.Unlock()
 		s.DecRef()
+	}
+	if hadGap && r.pendingRcvdSegments.Len() == 0 && !r.closed {
+		// Acknowledge filling the last gap immediately (RFC 5681
+		// section 4.2; Linux tcp_data_queue()).
+		r.ackFlags |= ackNow
+	}
+	if duplicate.Start != duplicate.End && !r.closed {
+		// Send after draining so the ACK covers any gap the new suffix
+		// filled (RFC 2883 section 4.2; Linux tcp_data_queue()). A FIN
+		// consumed above already sent the duplicate block with its ACK.
+		r.ep.snd.sendDSACK(duplicate)
 	}
 	return false, nil
 }
