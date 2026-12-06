@@ -138,16 +138,7 @@ func runChild() {
 		log.Fatal(err)
 	}
 
-	// Tell parent to open our note group file for sending interrupts.
-	consctl, err := syscall.Open("/dev/consctl", syscall.O_WRONLY)
-	if err == nil {
-		syscall.Write(consctl, []byte(fmt.Sprintf("notepg %d", os.Getpid())))
-		syscall.Close(consctl)
-	} else if err != nil {
-		log.Print(err)
-	}
-
-	// Put /dev/cons on stdin, stdout, stderr and exec command.
+	// Put /dev/cons on stdin, stdout, stderr and run the command.
 	syscall.Dup(cons, 0)
 	syscall.Dup(cons, 1)
 	syscall.Dup(cons, 2)
@@ -158,8 +149,42 @@ func runChild() {
 	if len(args) == 0 {
 		args = []string{"/bin/rc", "-l"}
 	}
-	err = syscall.Exec(args[0], args, append(os.Environ(), "service=netshell"))
-	log.Fatal(err)
+
+	// Run the command as a child process rather than with syscall.Exec.
+	// Since Go 1.25, the runtime holds /dev/bintime open close-on-exec
+	// in the fd group shared by all of its threads, so an exec from a Go
+	// process makes the remaining threads die reading the time, and
+	// their dying note kills the exec'd command too.
+	// The child gets its own note group so that interrupts reach it
+	// and not us.
+	cmd := exec.Command(args[0], args[1:]...)
+	cmd.Env = append(os.Environ(), "service=netshell")
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Rfork: syscall.RFNOTEG}
+	if err := cmd.Start(); err != nil {
+		log.Fatal(err)
+	}
+
+	// Tell parent to open the child's note group file for sending interrupts.
+	consctl, err := syscall.Open("/dev/consctl", syscall.O_WRONLY)
+	if err == nil {
+		if _, err := syscall.Write(consctl, []byte(fmt.Sprintf("notepg %d", cmd.Process.Pid))); err != nil {
+			log.Printf("notepg: %v", err)
+		}
+		syscall.Close(consctl)
+	} else {
+		log.Print(err)
+	}
+
+	if err := cmd.Wait(); err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			os.Exit(ee.ExitCode())
+		}
+		log.Fatal(err)
+	}
+	os.Exit(0)
 }
 
 // A rendez is a simple sleep/wakeup primitive (like a condition variable)
@@ -256,7 +281,7 @@ func (c *console) consctlWrite(data []byte) (int, error) {
 		return len(data), nil
 	}
 
-	if s, ok := strings.CutPrefix(s, "notepg"); ok { // notepg n means send interrupt notes to /proc/n/notepg
+	if s, ok := strings.CutPrefix(s, "notepg "); ok { // notepg n means send interrupt notes to /proc/n/notepg
 		if _, err := strconv.ParseUint(s, 10, 64); err != nil {
 			return 0, fmt.Errorf("bad notepg")
 		}
@@ -281,9 +306,23 @@ func (c *console) readNet(ctx context.Context) {
 			c.consType(ctx, buf[:n])
 		}
 		if err != nil {
+			c.hangup(err)
 			return
 		}
 	}
+}
+
+// hangup handles the network connection going away, like a terminal
+// hangup: it sends a hangup note to the shell's note group and makes
+// further reads of /dev/cons return EOF once the read buffer drains.
+func (c *console) hangup(err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.readErr = err
+	if c.notefd >= 0 {
+		syscall.Write(c.notefd, []byte("hangup"))
+	}
+	c.readEmpty.Wakeup()
 }
 
 const (
@@ -396,6 +435,10 @@ func (c *console) consRead(ctx context.Context, data []byte) (int, error) {
 			return 0, err
 		}
 		if len(c.read) == 0 {
+			if c.readErr != nil {
+				c.readEmpty.Wakeup() // let any other reader see EOF too
+				return 0, nil
+			}
 			c.mu.Unlock()
 			c.readEmpty.Sleep(ctx)
 			c.mu.Lock()

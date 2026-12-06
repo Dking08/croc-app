@@ -1,12 +1,52 @@
 package receivefs
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
 	"testing"
 )
+
+func TestPublishNewRefusesLateConflict(t *testing.T) {
+	directory := t.TempDir()
+	root, err := OpenRoot(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	staged, name, err := root.CreateTemp(".", ".stage-", 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = staged.Write([]byte("verified")); err != nil {
+		t.Fatal(err)
+	}
+	if err = staged.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(directory, "target"), []byte("existing"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = root.PublishNew(name, "target"); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("late conflict = %v", err)
+	}
+	got, _ := os.ReadFile(filepath.Join(directory, "target"))
+	if string(got) != "existing" {
+		t.Fatal("replaced late destination")
+	}
+	if err = root.PublishNew(name, "fresh"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = root.Lstat(name); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("staging name retained", err)
+	}
+	got, _ = os.ReadFile(filepath.Join(directory, "fresh"))
+	if string(got) != "verified" {
+		t.Fatal("published contents differ")
+	}
+}
 
 func TestRootAtomicWriteAndRename(t *testing.T) {
 	directory := t.TempDir()
@@ -56,6 +96,31 @@ func TestRootWriteResistsParentReplacement(t *testing.T) {
 	}
 	if _, err = os.Stat(filepath.Join(outside, "escaped.txt")); !os.IsNotExist(err) {
 		t.Fatalf("outside file was created: %v", err)
+	}
+}
+
+func TestRootSymlinkParentTarget(t *testing.T) {
+	if runtime.GOOS == "windows" || runtime.GOOS == "js" {
+		t.Skip("symlink creation requires privileges or differs")
+	}
+	directory := t.TempDir()
+	root, err := OpenRoot(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err = root.MkdirAll("d/sub", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err = root.Symlink("../real.txt", "d/sub/link"); err != nil {
+		t.Fatal(err)
+	}
+	target, err := root.Readlink("d/sub/link")
+	if err != nil || target != "../real.txt" {
+		t.Fatalf("Readlink = %q, %v", target, err)
+	}
+	if err = root.Symlink("../../../x", "d/sub/escape"); !errors.Is(err, ErrUnsafePath) {
+		t.Fatalf("escaping target error = %v", err)
 	}
 }
 

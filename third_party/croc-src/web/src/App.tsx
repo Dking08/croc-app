@@ -1,3 +1,4 @@
+import { useSASVerification } from "./SASVerification";
 import {
   lazy,
   Suspense,
@@ -10,29 +11,23 @@ import {
 import {
   AlertTriangle,
   ArrowRight,
-  BookOpenText,
   Check,
-  CircleHelp,
   Copy,
   Download,
   File as FileIcon,
   Heart,
   MessageSquareText,
-  Moon,
-  Settings2,
   SquareTerminal,
-  Sun,
   Upload,
   X,
 } from "lucide-react";
-import { FaGithub } from "react-icons/fa";
 import crocIllustration from "./assets/croc.jpg?inline";
-import { driver, type DriveStep, type Driver } from "driver.js";
 import {
   trackTransferEvent,
   transferEvents,
 } from "./analytics";
 import { errorMessage, formatBytes } from "./protocol/bytes";
+import { generateCode, generateLetterCode } from "./codephrase";
 import {
   FileHashCache,
   type FileHashAlgorithm,
@@ -56,11 +51,9 @@ import {
   type StoredUploadResult,
 } from "./protocol/stored";
 import {
-  DownloadDestination,
   TextDestination,
   chooseStoredReceiveDestination,
   chooseReceiveDestination,
-  supportsDirectoryDestination,
 } from "./protocol/storage";
 import type {
   FileProgress,
@@ -78,7 +71,6 @@ import {
 import {
   formatStoredExpiration,
   StoredExpirationControl,
-  StoredModeSwitch,
   StoredShareCard,
   storedExpirationParts,
   storedExpirationSeconds,
@@ -102,115 +94,14 @@ import {
   type DetectedArchitecture,
   type GitHubRelease,
 } from "./releases";
-import { blogPosts } from "./blog-posts";
+import { blogPosts, getHomeBlogPosts } from "./blog-posts";
+import { TaskSwitcher, taskFromHash, useTaskNavigation } from "./TaskLauncher";
 
 type Activity = "idle" | "working" | "done" | "error";
 type Theme = "dark" | "light";
 type CopyState = "idle" | "copied" | "error";
-type MobileTransferPanel = "send" | "receive";
 type SendContent = "files" | "text";
-type WorkspaceMode = "files" | "ssh";
-
-const sshWorkspaceHash = "#ssh";
-
-export function workspaceModeFromHash(
-  hash = window.location.hash,
-): WorkspaceMode {
-  return hash.split("?", 1)[0] === sshWorkspaceHash ? "ssh" : "files";
-}
-
-export function sshInvitationFromHash(hash = window.location.hash) {
-  if (workspaceModeFromHash(hash) !== "ssh") return "";
-  const queryAt = hash.indexOf("?");
-  if (queryAt < 0) return "";
-  return new URLSearchParams(hash.slice(queryAt + 1)).get("code")?.trim() ?? "";
-}
-
-function scrubSSHInvitationFromURL() {
-  if (!sshInvitationFromHash()) return;
-  const url = new URL(window.location.href);
-  url.hash = sshWorkspaceHash;
-  window.history.replaceState(window.history.state, "", url);
-}
-
-export function useWorkspaceMode() {
-  const [mode, setMode] = useState<WorkspaceMode>(() => workspaceModeFromHash());
-  const [sshInvitation, setSSHInvitation] = useState(() =>
-    sshInvitationFromHash(),
-  );
-
-  useEffect(() => {
-    const syncModeFromURL = () => {
-      setMode(workspaceModeFromHash());
-      setSSHInvitation(sshInvitationFromHash());
-      scrubSSHInvitationFromURL();
-    };
-    window.addEventListener("hashchange", syncModeFromURL);
-    scrubSSHInvitationFromURL();
-    return () => {
-      window.removeEventListener("hashchange", syncModeFromURL);
-    };
-  }, []);
-
-  function changeMode(nextMode: WorkspaceMode) {
-    setMode(nextMode);
-    setSSHInvitation("");
-
-    const url = new URL(window.location.href);
-    if (nextMode === "ssh") {
-      url.hash = sshWorkspaceHash;
-    } else if (url.hash === sshWorkspaceHash) {
-      url.hash = "";
-    } else {
-      return;
-    }
-
-    if (url.href !== window.location.href) {
-      window.history.pushState(null, "", url);
-    }
-  }
-
-  return [mode, changeMode, sshInvitation] as const;
-}
-
 const SSHPanel = lazy(() => import("./SSHPanel"));
-
-export function WorkspaceSwitch({
-  mode,
-  disabled,
-  onChange,
-}: {
-  mode: WorkspaceMode;
-  disabled: boolean;
-  onChange(mode: WorkspaceMode): void;
-}) {
-  return (
-    <div
-      className="workspace-switch"
-      role="tablist"
-      aria-label="Choose croc tool"
-    >
-      <button
-        type="button"
-        role="tab"
-        aria-selected={mode === "files"}
-        disabled={disabled}
-        onClick={() => onChange("files")}
-      >
-        <Upload aria-hidden="true" /> Files
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={mode === "ssh"}
-        disabled={disabled}
-        onClick={() => onChange("ssh")}
-      >
-        <SquareTerminal aria-hidden="true" /> SSH
-      </button>
-    </div>
-  );
-}
 
 function sendHashAlgorithm(mode: SendMode): FileHashAlgorithm {
   return mode === "stored" ? "sha256" : "xxhash";
@@ -247,7 +138,6 @@ const storeExpiresSeconds =
   storeMaxExpiresSeconds > 0
     ? Math.min(configuredStoreExpiresSeconds, storeMaxExpiresSeconds)
     : configuredStoreExpiresSeconds;
-const crocWebsite = "https://infinitedigits.co/croc/";
 const crocRepository = "https://github.com/schollz/croc";
 const otherTools = [
   {
@@ -633,10 +523,8 @@ function CliDownload() {
       id="cli-download"
       className="cli-download"
       aria-labelledby="cli-download-title"
-      data-tour="cli"
     >
       <div>
-        <p className="eyebrow">croc CLI</p>
         <h2 id="cli-download-title">Download croc for {platformLabel}.</h2>
         {platform === "other" && (
           <p>Choose the latest build for your device on GitHub.</p>
@@ -673,16 +561,6 @@ function CliDownload() {
             </span>
           </span>
         )}
-        {alternatives.length > 0 && (
-          <div className="cli-download-alternatives">
-            <span>Other {platform} builds:</span>
-            {alternatives.map((asset) => (
-              <a key={asset.name} href={asset.browser_download_url}>
-                {assetArchitectureLabel(asset)}
-              </a>
-            ))}
-          </div>
-        )}
         <a
           className="other-releases"
           href={latestReleasePage}
@@ -691,6 +569,18 @@ function CliDownload() {
         >
           Other releases <span aria-hidden="true">↗</span>
         </a>
+        {alternatives.length > 0 && (
+          <details className="cli-download-builds">
+            <summary>Other {platform} builds</summary>
+            <div className="cli-download-alternatives">
+              {alternatives.map((asset) => (
+                <a key={asset.name} href={asset.browser_download_url}>
+                  {assetArchitectureLabel(asset)}
+                </a>
+              ))}
+            </div>
+          </details>
+        )}
       </div>
     </section>
   );
@@ -701,21 +591,18 @@ function BlogTeaser() {
     <section
       className="home-blog-teaser"
       aria-labelledby="home-blog-title"
-      data-tour="blog"
     >
       <div className="home-blog-heading">
         <div>
-          <p className="eyebrow">Notes &amp; updates</p>
-          <h2 id="home-blog-title">What happens after you press Send?</h2>
+          <h2 id="home-blog-title">From the croc blog</h2>
           <p>
-            Notes about how croc works, commonly asked questions about croc,
-            and latest information on new updates to croc.
+            How croc works, common questions, and the latest updates.
           </p>
         </div>
         <a href="/blog">Read all {blogPosts.length} posts <ArrowRight /></a>
       </div>
       <div className="home-blog-list">
-        {blogPosts.slice(0, 3).map((post) => (
+        {getHomeBlogPosts().map((post) => (
           <a href={`/blog/${post.slug}`} key={post.slug}>
             <strong>{post.title}</strong>
             <small>{post.readingMinutes} min read</small>
@@ -802,15 +689,18 @@ export function App() {
   const [sendContent, setSendContent] = useState<SendContent>("files");
   const [sendText, setSendText] = useState("");
   const [sendMode, setSendMode] = useState<SendMode>(
-    restoredStoredUpload ? "stored" : "direct",
+    restoredStoredUpload || taskFromHash() === "store" ? "stored" : "direct",
   );
-  const [mobileTransferPanel, setMobileTransferPanel] =
-    useState<MobileTransferPanel>(receiveOnly ? "receive" : "send");
-  const [workspaceMode, setWorkspaceMode, sshInvitation] = useWorkspaceMode();
   const [sshActive, setSSHActive] = useState(false);
   const [sendCode, setSendCode] = useState("");
+  const [sendConfirm, setSendConfirm] = useState(false);
+  const sendSAS = useSASVerification();
+  const receiveSAS = useSASVerification();
+  useEffect(() => { if (sendMode === "stored") setSendConfirm(false); }, [sendMode]);
+  const [sendLetters, setSendLetters] = useState(false);
+  const [canSwitchSendCode, setCanSwitchSendCode] = useState(false);
   const [sendDetailsVisible, setSendDetailsVisible] = useState(false);
-  const [sendActivity, setSendActivity] = useState<Activity>("idle");
+  const [sendActivity, setSendActivity] = useState<Activity>(restoredStoredUpload ? "done" : "idle");
   const [sendStatus, setSendStatus] = useState("");
   const [sendProgress, setSendProgress] = useState<FileProgress>();
   const [completedSend, setCompletedSend] = useState<string[]>([]);
@@ -841,19 +731,41 @@ export function App() {
   >(undefined);
 
   const sendAbort = useRef<AbortController>(undefined);
+  const sendRun = useRef<Promise<void>>(undefined);
+  const sendAttempt = useRef(0);
+  const sendConnectionPhase = useRef<"waiting" | "connected" | undefined>(undefined);
   const receiveAbort = useRef<AbortController>(undefined);
   const sendProgressStartedAt = useRef<number>(undefined);
   const receiveProgressStartedAt = useRef<number>(undefined);
   const sendProgressSampledAt = useRef<number>(undefined);
   const receiveProgressSampledAt = useRef<number>(undefined);
   const fileInput = useRef<HTMLInputElement>(null);
-  const transferGrid = useRef<HTMLElement>(null);
   const receivePanel = useRef<HTMLFormElement>(null);
+  const relaySettingsDialog = useRef<HTMLDialogElement>(null);
   const codeCopyReset = useRef<number>(undefined);
   const directLinkCopyReset = useRef<number>(undefined);
   const receivedTextCopyReset = useRef<number>(undefined);
   const receiveOfferKind = useRef<TransferOffer["kind"]>("files");
-  const tour = useRef<Driver>(undefined);
+
+  const navigationLocked = sendActivity === "working" || receiveActivity === "working" || sshActive;
+  const [task, navigateTask, sshInvitation] = useTaskNavigation({
+    defaultTask: "send",
+    initialTask: receiveOnly ? "receive" : restoredStoredUpload ? "store" : "send",
+    storeEnabled,
+    locked: navigationLocked,
+  });
+  const sendTask = !receiveOnly && (task === "send" || task === "store");
+  const receiveTask = receiveOnly || task === "receive";
+
+  useEffect(() => {
+    if (!sendTask) return;
+    const nextMode = task === "store" ? "stored" : "direct";
+    if (nextMode === sendMode) return;
+    setSendMode(nextMode);
+    if (nextMode === "stored") setSendContent("files");
+    resetSendPresentation();
+    if (nextMode === "stored" && storedUpload) setSendActivity("done");
+  }, [task, sendTask, sendMode, storedUpload]);
 
   const totalSelectedSize = useMemo(
     () => selectedFiles.reduce((total, file) => total + file.size, 0),
@@ -906,7 +818,7 @@ export function App() {
   }, [settings, rememberPassword]);
 
   useEffect(() => {
-    if (receiveOnly) return;
+    if (receiveOnly || task !== "send") return;
     const controller = new AbortController();
     void relayPreloader
       .preload(settings, { signal: controller.signal })
@@ -915,7 +827,7 @@ export function App() {
       controller.abort();
       relayPreloader.clear();
     };
-  }, [relayPreloader, settings.gatewayURL, settings.relayAddresses]);
+  }, [relayPreloader, settings.gatewayURL, settings.relayAddresses, task]);
 
   useEffect(() => {
     fileHashes.retain(selectedFiles);
@@ -930,7 +842,7 @@ export function App() {
         window.clearTimeout(directLinkCopyReset.current);
       if (receivedTextCopyReset.current !== undefined)
         window.clearTimeout(receivedTextCopyReset.current);
-      tour.current?.destroy();
+      sendAttempt.current++;
       sendAbort.current?.abort();
       receiveAbort.current?.abort();
       fileHashes.clear();
@@ -983,13 +895,6 @@ export function App() {
     }
   }, []);
 
-  function showMobileTransferPanel(panel: MobileTransferPanel) {
-    setMobileTransferPanel(panel);
-    window.requestAnimationFrame(() => {
-      transferGrid.current?.scrollIntoView({ block: "start" });
-    });
-  }
-
   function resetSendPresentation() {
     setSendActivity("idle");
     setSendStatus("");
@@ -1022,9 +927,12 @@ export function App() {
     value: string,
     setState: (state: CopyState) => void,
     reset: { current: number | undefined },
+    current: () => boolean = () => true,
   ) {
     if (reset.current !== undefined) window.clearTimeout(reset.current);
-    setState((await copyValue(value)) ? "copied" : "error");
+    const copied = await copyValue(value);
+    if (!current()) return;
+    setState(copied ? "copied" : "error");
     reset.current = window.setTimeout(() => {
       setState("idle");
       reset.current = undefined;
@@ -1075,6 +983,7 @@ export function App() {
   }
 
   async function sendStored(signal: AbortSignal) {
+    if (sendConfirm) throw new Error("Verification words are only supported for live transfers");
     const prepared = await prepareStoredFiles(
       selectedFiles,
       storedSettings,
@@ -1099,51 +1008,82 @@ export function App() {
     rememberStoredUpload(result);
   }
 
-  async function sendDirect(signal: AbortSignal) {
+  async function sendDirect(
+    signal: AbortSignal,
+    letters: boolean,
+    active: () => boolean,
+  ) {
+    const onStatus = (status: string) => {
+      if (active()) setSendStatus(status);
+    };
     const relayIndex = await relayPreloader.select(settings, {
       signal,
       onCacheState: (cached) =>
-        setSendStatus(cached ? "Using saved relay…" : "Finding fastest relay…"),
+        onStatus(cached ? "Using saved relay…" : "Finding fastest relay…"),
     });
     const code = await generateCodeForRelay(
       relayIndex,
       settings.relayAddresses.length,
+      letters ? generateLetterCode : generateCode,
     );
+    if (!active()) return;
     setSendCode(code);
     const sendingText = sendContent === "text";
     const prepared = sendingText
-      ? await prepareText(sendText, { onStatus: setSendStatus }, signal)
+      ? await prepareText(sendText, { onStatus }, signal)
       : await prepareFiles(
           selectedFiles,
-          { onStatus: setSendStatus },
+          { onStatus },
           signal,
           (file) => fileHashes.hash(file, "xxhash"),
         );
+    if (!active()) return;
     try {
       await sendFiles({
+        confirm: sendConfirm,
         files: prepared,
         sendingText,
         secret: code,
         settings,
         signal,
         callbacks: {
-          onStatus: setSendStatus,
-          onProgress: updateSendProgress,
-          onFileComplete: (name) =>
-            setCompletedSend((current) => [...current, name]),
+          onVerifySAS: sendSAS.verify,
+          onConnectionPhase: (phase) => {
+            if (!active()) return;
+            sendConnectionPhase.current = phase;
+            setCanSwitchSendCode(phase === "waiting");
+          },
+          onStatus,
+          onProgress: (progress) => {
+            if (active()) updateSendProgress(progress);
+          },
+          onFileComplete: (name) => {
+            if (active()) setCompletedSend((current) => [...current, name]);
+          },
         },
       });
     } catch (error) {
-      if (clearBestRelayOnConnectionError(error)) relayPreloader.clear();
+      if (active() && clearBestRelayOnConnectionError(error)) relayPreloader.clear();
       throw error;
     }
   }
 
-  async function startSend() {
+  async function startSend(letters = sendLetters) {
+    const previous = sendRun.current;
+    const attempt = ++sendAttempt.current;
     sendAbort.current?.abort();
     const controller = new AbortController();
+    const current = () => sendAttempt.current === attempt;
+    const active = () => current() && !controller.signal.aborted;
     const currentSendMode = sendMode;
+    sendConnectionPhase.current = undefined;
+    setCanSwitchSendCode(false);
     if (currentSendMode === "direct") {
+      if (codeCopyReset.current !== undefined) {
+        window.clearTimeout(codeCopyReset.current);
+        codeCopyReset.current = undefined;
+      }
+      setCodeCopyState("idle");
       if (directLinkCopyReset.current !== undefined) {
         window.clearTimeout(directLinkCopyReset.current);
         directLinkCopyReset.current = undefined;
@@ -1164,48 +1104,89 @@ export function App() {
     sendProgressSampledAt.current = undefined;
     setCompletedSend([]);
     setStoredUpload(undefined);
-    try {
-      await (currentSendMode === "stored"
-        ? sendStored(controller.signal)
-        : sendDirect(controller.signal));
-      trackTransferEvent(
-        currentSendMode === "stored"
-          ? transferEvents.sendWithStorage
-          : transferEvents.sendDirect,
-      );
-      setSendActivity("done");
-      setSendStatus(
-        currentSendMode === "stored"
-          ? "Encrypted upload ready to share"
-          : sendContent === "text"
-            ? "Text arrived safely"
-            : "All files arrived safely",
-      );
-    } catch (error) {
-      if (controller.signal.aborted) {
-        setSendActivity("idle");
-        setSendStatus("Transfer cancelled");
-      } else {
-        setSendActivity("error");
-        setSendStatus(errorMessage(error));
+    const pending = (async () => {
+      try {
+        // A replacement must wait for the old session's sockets and crypto
+        // contexts to close before joining its new room.
+        await previous;
+        if (controller.signal.aborted) throw controller.signal.reason;
+        if (!current()) return;
+        await (currentSendMode === "stored"
+          ? sendStored(controller.signal)
+          : sendDirect(controller.signal, letters, active));
+        if (!active()) return;
+        trackTransferEvent(
+          currentSendMode === "stored"
+            ? transferEvents.sendWithStorage
+            : transferEvents.sendDirect,
+        );
+        setSendActivity("done");
+        setSendStatus(
+          currentSendMode === "stored"
+            ? "Encrypted upload ready to share"
+            : sendContent === "text"
+              ? "Text arrived safely"
+              : "All files arrived safely",
+        );
+      } catch (error) {
+        if (!current()) return;
+        if (controller.signal.aborted) {
+          setSendActivity("idle");
+          setSendStatus("Transfer cancelled");
+        } else {
+          setSendActivity("error");
+          setSendStatus(errorMessage(error));
+        }
+      } finally {
+        if (current()) {
+          sendConnectionPhase.current = undefined;
+          setCanSwitchSendCode(false);
+        }
       }
-    }
+    })();
+    sendRun.current = pending;
+    await pending;
   }
 
-  function receiveCallbacks(): ReceiveCallbacks {
+  function switchSendCode(letters: boolean) {
+    // Check the ref too: a recipient may have connected before React has
+    // rendered the disabled checkbox.
+    if (sendConnectionPhase.current !== "waiting") return;
+    setSendLetters(letters);
+    void startSend(letters);
+  }
+
+  function receiveCallbacks(signal: AbortSignal): ReceiveCallbacks {
+    const active = () => !signal.aborted && receiveAbort.current?.signal === signal;
     return {
-      onStatus: setReceiveStatus,
-      onProgress: updateReceiveProgress,
+      onVerifySAS: receiveSAS.verify,
+      onStatus: (status) => {
+        if (active()) setReceiveStatus(status);
+      },
+      onProgress: (progress) => {
+        if (active()) updateReceiveProgress(progress);
+      },
       onFileComplete: (name) => {
+        if (!active()) return;
         if (receiveOfferKind.current !== "text") {
           setCompletedReceive((current) => [...current, name]);
         }
       },
       onOffer: (incoming) =>
         new Promise((resolve) => {
+          if (!active()) {
+            resolve(false);
+            return;
+          }
+          const abort = () => finish(false);
+          const finish = (destination: ReceiveDestination | false) => {
+            signal.removeEventListener("abort", abort);
+            resolve(destination);
+          };
+          signal.addEventListener("abort", abort, { once: true });
           receiveOfferKind.current = incoming.kind;
           setReceivingText(incoming.kind === "text");
-          offerResolver.current = resolve;
+          offerResolver.current = finish;
           setOffer(incoming);
         }),
     };
@@ -1214,18 +1195,22 @@ export function App() {
   async function receiveStored(signal: AbortSignal) {
     setStoredReceiveActive(true);
     const share = parseStoredShare(receiveCode);
-    setReceiveStatus("Opening encrypted manifest…");
+    setReceiveStatus("Opening stored link…");
     const inspection = await inspectStoredTransfer(
       share,
       storedSettings,
       signal,
+      (status) => {
+        if (!signal.aborted) setReceiveStatus(status);
+      },
     );
+    if (signal.aborted) throw new DOMException("Transfer cancelled", "AbortError");
     setStoredReceiveExpiresAt(inspection.expiresAt ?? "");
     const remaining = await receiveStoredTransfer({
       inspection,
       settings: storedSettings,
       signal,
-      callbacks: receiveCallbacks(),
+      callbacks: receiveCallbacks(signal),
     });
     window.history.replaceState({}, "", "/");
     return remaining;
@@ -1233,10 +1218,11 @@ export function App() {
 
   async function receiveDirect(signal: AbortSignal) {
     return receiveFiles({
+      confirm: false,
       secret: receiveCode.trim(),
       settings,
       signal,
-      callbacks: receiveCallbacks(),
+      callbacks: receiveCallbacks(signal),
     });
   }
 
@@ -1266,6 +1252,7 @@ export function App() {
       } else {
         directOffer = await receiveDirect(controller.signal);
       }
+      if (receiveAbort.current !== controller || controller.signal.aborted) return;
       trackTransferEvent(transferEvents.receive);
       setOffer(undefined);
       setReceiveActivity("done");
@@ -1281,6 +1268,7 @@ export function App() {
             : "All files received and verified",
       );
     } catch (error) {
+      if (receiveAbort.current !== controller) return;
       setOffer(undefined);
       offerResolver.current = undefined;
       if (controller.signal.aborted) {
@@ -1317,17 +1305,15 @@ export function App() {
     }
   }
 
-  async function acceptOffer(downloadSeparately = false) {
+  async function acceptOffer() {
     if (!offer || !offerResolver.current) return;
     try {
       const destination =
         offer.kind === "text"
           ? new TextDestination(setReceivedText)
-          : downloadSeparately
-            ? new DownloadDestination()
-            : storedReceiveActive
-              ? await chooseStoredReceiveDestination(offer)
-              : await chooseReceiveDestination(offer);
+          : storedReceiveActive
+            ? await chooseStoredReceiveDestination(offer)
+            : await chooseReceiveDestination(offer);
       const resolve = offerResolver.current;
       offerResolver.current = undefined;
       setOffer(undefined);
@@ -1342,119 +1328,6 @@ export function App() {
     }
   }
 
-  function refuseOffer() {
-    offerResolver.current?.(false);
-    offerResolver.current = undefined;
-    setOffer(undefined);
-  }
-
-  function startTour() {
-    tour.current?.destroy();
-
-    const steps: DriveStep[] = [
-      {
-        popover: {
-          title: "Welcome to croc web",
-          description: receiveOnly
-            ? requestedStoredURL
-              ? "This encrypted stored link is opening its manifest. Review the incoming files, then choose where to save them before claiming an allowed download."
-              : "This receive link already filled its croc code and started connecting. You only need to review the incoming files and choose where to save them."
-            : "Send or receive files from this page with any compatible croc browser or command-line peer. This tour shows the complete flow.",
-        },
-      },
-    ];
-
-    if (!receiveOnly) {
-      steps.push({
-        element: '[data-tour="send"]',
-        popover: {
-          title: "Send one or several files",
-          description: `Use Direct for a live croc-code transfer, or Store for an encrypted link that lasts ${formatStoredExpiration(
-            storedExpiration.value,
-            storedExpiration.unit,
-          )} or until its configured verified-download limit. Choose files or drag them here to begin; Direct also has a secondary option for short text.`,
-          side: "right",
-          align: "start",
-        },
-      });
-    }
-
-    steps.push(
-      {
-        element: '[data-tour="receive"]',
-        popover: {
-          title: "Receive and review",
-          description:
-            "Paste the sender’s croc code, encrypted browser link, or CLI token. Review incoming files or text before choosing whether to save, display, or refuse it.",
-          side: receiveOnly ? "top" : "left",
-          align: "start",
-        },
-      },
-      {
-        element: ".transfer-grid",
-        popover: {
-          title: "The code or link provides the key",
-          description:
-            "Direct transfers use password-authenticated key exchange (PAKE) so both peers derive a strong shared key from the croc code. Stored links carry a separate random key after #, which is not sent to the server. File metadata and chunks are encrypted before leaving the browser.",
-          side: "bottom",
-          align: "start",
-        },
-      },
-      {
-        element: '[data-tour="settings"]',
-        popover: {
-          title: "Use another relay when needed",
-          description:
-            "Most people can leave these advanced settings alone. Self-hosted setups can select their own WebSocket gateway, croc relay, and relay password.",
-          side: "top",
-          align: "start",
-        },
-      },
-      {
-        element: '[data-tour="cli"]',
-        popover: {
-          title: "Works with the croc CLI",
-          description:
-            "Direct browser transfers interoperate with normal croc command-line clients, and stored transfers include a pasteable CLI token. Download the detected build here, or choose another release from GitHub.",
-          side: "top",
-          align: "start",
-        },
-      },
-      {
-        element: '[data-tour="blog"]',
-        popover: {
-          title: "Read the field notes",
-          description:
-            "Plainspoken notes explain the relay, PAKE, encryption, browser and terminal interoperability, stored sharing, and the decisions behind croc.",
-          side: "top",
-          align: "start",
-        },
-      },
-    );
-
-    tour.current = driver({
-      steps,
-      showProgress: true,
-      progressText: "{{current}} / {{total}}",
-      nextBtnText: "Next",
-      prevBtnText: "Back",
-      doneBtnText: "Done",
-      popoverClass: "croc-tour",
-      stagePadding: 8,
-      stageRadius: 0,
-      overlayOpacity: 0.76,
-      animate: !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
-      smoothScroll: true,
-      allowKeyboardControl: true,
-      disableActiveInteraction: true,
-      skipMissingElement: true,
-      onDestroyed: () => {
-        tour.current = undefined;
-      },
-    });
-    tour.current.drive();
-  }
-
   const sendBusy = sendActivity === "working";
   const receiveBusy = receiveActivity === "working";
   const storedShareReady =
@@ -1467,9 +1340,9 @@ export function App() {
         <div className="donation-copy">
           <Heart aria-hidden="true" />
           <p>
-            <strong>croc is free and supported by donations.</strong>{" "}
+            <strong>I personally pay $320/month to keep croc free.</strong>{" "}
             <span className="donation-detail">
-              If just 1% of users donate $1, it will be sustainable.
+              Even $1 counts toward keeping croc free.
             </span>
           </p>
         </div>
@@ -1493,148 +1366,82 @@ export function App() {
           />
         </a>
         <div>
-          <p className="eyebrow">
-            <strong>croc</strong> is a free and open-source tool to
-          </p>
           <h1>
-            {receiveOnly
+            {receiveTask
               ? "Receive files, secured end-to-end."
-              : workspaceMode === "ssh"
+              : task === "ssh"
                 ? "Join a terminal, secured end-to-end."
-                : "Send files, secured end-to-end."}
+                : "croc: end-to-end encrypted transfers."}
           </h1>
         </div>
       </header>
 
-      <div className="workspace-toolbar" aria-label="Workspace controls">
-        {!receiveOnly && (
-          <WorkspaceSwitch
-            mode={workspaceMode}
-            disabled={sendBusy || receiveBusy || sshActive}
-            onChange={setWorkspaceMode}
-          />
-        )}
-        <div className="workspace-toolbar-actions">
-          <button
-            className="icon-button"
-            type="button"
-            aria-label="How to use croc web"
-            title="How to use croc web"
-            onClick={startTour}
-          >
-            <CircleHelp aria-hidden="true" />
-          </button>
-          <a
-            className="icon-button blog-header-link"
-            href="/blog"
-            aria-label="Read croc field notes"
-            title="Read croc field notes"
-          >
-            <BookOpenText aria-hidden="true" />
-          </a>
-          <a
-            className="icon-button"
-            href="https://github.com/schollz/croc"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="View croc on GitHub"
-            title="View croc on GitHub"
-          >
-            <FaGithub aria-hidden="true" />
-          </a>
-          <button
-            className="icon-button theme-toggle"
-            type="button"
-            aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
-            title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
-            onClick={() =>
-              setTheme((current) => (current === "dark" ? "light" : "dark"))
-            }
-          >
-            {theme === "dark" ? <Sun /> : <Moon />}
-          </button>
-        </div>
-      </div>
+      {!receiveOnly && (
+        <TaskSwitcher
+          task={task}
+          storeEnabled={storeEnabled}
+          disabled={navigationLocked}
+          onSelect={navigateTask}
+        />
+      )}
 
-      {(receiveOnly || workspaceMode === "files") && (
+      {(sendTask || receiveTask) && (
         <section
-          ref={transferGrid}
-          className={`transfer-grid${receiveOnly ? " receive-only" : ""}`}
+          className={`transfer-grid task-workspace${receiveOnly ? " receive-only" : ""}`}
           aria-label="File transfer controls"
         >
-        {!receiveOnly && (
-          <div
-            className="mobile-transfer-switch"
-            role="tablist"
-            aria-label="Choose transfer direction"
-          >
-            <button
-              id="mobile-send-tab"
-              type="button"
-              role="tab"
-              aria-controls="send-panel"
-              aria-selected={mobileTransferPanel === "send"}
-              onClick={() => showMobileTransferPanel("send")}
-            >
-              <Upload aria-hidden="true" />
-              Send
-            </button>
-            <button
-              id="mobile-receive-tab"
-              type="button"
-              role="tab"
-              aria-controls="receive"
-              aria-selected={mobileTransferPanel === "receive"}
-              onClick={() => showMobileTransferPanel("receive")}
-            >
-              <Download aria-hidden="true" />
-              Receive
-            </button>
-          </div>
-        )}
-        {!receiveOnly && (
-          <article
-            id="send-panel"
-            className={`panel send-panel${mobileTransferPanel === "send" ? " mobile-active" : ""}`}
-            data-tour="send"
-          >
+        {sendTask && (
+          <article id="send-panel" className="panel send-panel">
           <div className="panel-heading">
             <span className="step">
               <Upload aria-hidden="true" />
             </span>
             <div>
-              <h2>Send</h2>
-              <p>
-                {sendMode === "stored"
-                  ? `Upload encrypted files for ${formatStoredExpiration(
-                      storedExpiration.value,
-                      storedExpiration.unit,
-                    )} or ${storedDownloads} ${
-                      storedDownloads === 1 ? "download" : "downloads"
-                    }.`
-                  : "Choose several files. Share one croc code."}
-              </p>
+              <h2>{sendMode === "stored" ? "Store files" : "Send files"}</h2>
+              {sendBusy ? (
+                <p>
+                  {sendMode === "direct" && sendContent === "text"
+                    ? `Text · ${formatBytes(sendTextBytes)}`
+                    : `${selectedFiles.length} ${selectedFiles.length === 1 ? "file" : "files"} · ${formatBytes(totalSelectedSize)}`}
+                </p>
+              ) : sendMode === "stored" && (
+                <p>
+                  {`Upload encrypted files for ${formatStoredExpiration(
+                    storedExpiration.value,
+                    storedExpiration.unit,
+                  )} or ${storedDownloads} ${
+                    storedDownloads === 1 ? "download" : "downloads"
+                  }.`}
+                </p>
+              )}
             </div>
           </div>
 
-          {storeEnabled && (
-            <StoredModeSwitch
-              mode={sendMode}
-              disabled={sendBusy || storedUpload !== undefined}
-              durationLabel={formatStoredExpiration(
-                storedExpiration.value,
-                storedExpiration.unit,
-              )}
-              onChange={(mode) => {
-                fileHashes.prime(selectedFiles, sendHashAlgorithm(mode));
-                setSendMode(mode);
-                if (mode === "stored") setSendContent("files");
-                setStoredUpload(undefined);
-                resetSendPresentation();
-              }}
-            />
+          {sendBusy && (sendContent === "files" || sendMode === "stored") && (
+            <ul className="file-list send-active-files">
+              {selectedFiles.map((file) => (
+                <li key={file.name}>
+                  <FileIcon aria-hidden="true" />
+                  <span className="file-name">{file.name}</span>
+                  <span>{formatBytes(file.size)}</span>
+                </li>
+              ))}
+            </ul>
           )}
 
+          {sendBusy && !sendProgress && (
+            <div className="send-waiting-status" role="status" aria-live="polite">
+              <h3>{sendStatus}</h3>
+              {sendMode === "direct" && canSwitchSendCode && (
+                <p>Share the code or browser link below. Keep this tab open.</p>
+              )}
+            </div>
+          )}
+
+          {sendSAS.panel}
+
+          {!sendBusy && (
+            <>
           {sendContent === "files" || sendMode === "stored" ? (
             <>
               <button
@@ -1718,7 +1525,7 @@ export function App() {
             </>
           ) : (
             <div className="text-composer">
-              <label className="field-label" htmlFor="send-text">
+              <label className="visually-hidden" htmlFor="send-text">
                 Text to send
               </label>
               <textarea
@@ -1728,7 +1535,7 @@ export function App() {
                 placeholder="Paste a URL or short message"
                 spellCheck={true}
                 aria-invalid={sendTextBytes > maxTextTransferBytes}
-                aria-describedby="send-text-size send-text-help"
+                aria-describedby="send-text-size"
                 onChange={(event) => {
                   setSendText(event.target.value);
                   resetSendPresentation();
@@ -1743,105 +1550,132 @@ export function App() {
                   {formatBytes(sendTextBytes)} / 1 MiB
                   {sendTextBytes > maxTextTransferBytes ? " — too large" : ""}
                 </span>
-                <button
-                  className="send-content-link"
-                  type="button"
-                  disabled={sendBusy}
-                  onClick={() => {
-                    setSendContent("files");
-                    resetSendPresentation();
-                  }}
-                >
-                  <Upload aria-hidden="true" /> Send files instead
-                </button>
               </div>
-              <p id="send-text-help" className="field-help">
-                Sent directly and encrypted end-to-end. Text is not stored.
-              </p>
+              <button
+                className="send-content-link"
+                type="button"
+                disabled={sendBusy}
+                onClick={() => {
+                  setSendContent("files");
+                  resetSendPresentation();
+                }}
+              >
+                <Upload aria-hidden="true" /> Send files instead
+              </button>
             </div>
+          )}
+
+          {sendMode === "direct" && (
+            <label className="send-content-link send-verification-option">
+              <input
+                type="checkbox"
+                checked={sendConfirm}
+                disabled={sendBusy}
+                onChange={(event) => setSendConfirm(event.target.checked)}
+              />
+              Confirm with verification words
+            </label>
+          )}
+            </>
           )}
 
           {sendMode === "direct" && sendDetailsVisible && (
             <>
-              <div className="send-code">
-                <span className="send-code-label">Use this code:</span>
-                <code
-                  className={`send-code-value ${codeCopyState}`}
-                  aria-label="Croc code"
-                >
-                  {sendCode}
-                </code>
-                <button
-                  className={`send-code-copy ${codeCopyState}`}
-                  type="button"
-                  aria-label={codeCopyState === "copied" ? "Code copied" : "Copy code"}
-                  disabled={!sendCode}
-                  onClick={() =>
-                    void copyWithFeedback(
-                      sendCode,
-                      setCodeCopyState,
-                      codeCopyReset,
-                    )
-                  }
-                >
-                  {codeCopyState === "copied" ? <Check /> : <Copy />}
-                </button>
-                <span
-                  className="visually-hidden"
-                  role="status"
-                  aria-live="polite"
-                >
-                  {codeCopyState === "copied"
-                    ? "Copied"
-                    : codeCopyState === "error"
-                      ? "Copy failed"
-                      : ""}
-                </span>
-              </div>
-              {sendCode.trim().length >= 6 && (
-                <div className="direct-share-link">
-                  <label htmlFor="direct-browser-link">Browser link</label>
-                  <div className="direct-share-row">
-                    <input
-                      id="direct-browser-link"
-                      readOnly
-                      value={directReceiveURL}
-                    />
-                    <button
-                      className={`secondary-button ${directLinkCopyState}`}
-                      type="button"
-                      aria-label={
-                        directLinkCopyState === "copied"
-                          ? "Browser link copied"
-                          : directLinkCopyState === "error"
-                            ? "Browser link copy failed"
-                            : "Copy browser link"
-                      }
-                      onClick={() =>
-                        void copyWithFeedback(
-                          directReceiveURL,
-                          setDirectLinkCopyState,
-                          directLinkCopyReset,
-                        )
-                      }
-                    >
-                      {directLinkCopyState === "copied" ? <Check /> : <Copy />}
-                      <span role="status" aria-live="polite">
-                        {directLinkCopyState === "copied"
-                          ? "Copied"
-                          : directLinkCopyState === "error"
-                            ? "Copy failed"
-                            : "Copy"}
-                      </span>
-                    </button>
-                  </div>
+              <div className="direct-share-controls">
+                <div className="send-code">
+                  <span className="send-code-label">Use this code:</span>
+                  <code
+                    className={`send-code-value ${codeCopyState}`}
+                    data-format={sendLetters ? "letters" : "words"}
+                    aria-label="Croc code"
+                  >
+                    {sendCode}
+                  </code>
+                  <button
+                    className={`send-code-copy ${codeCopyState}`}
+                    type="button"
+                    aria-label={codeCopyState === "copied" ? "Code copied" : "Copy code"}
+                    disabled={!sendCode}
+                    onClick={() => {
+                      const attempt = sendAttempt.current;
+                      void copyWithFeedback(
+                        sendCode,
+                        setCodeCopyState,
+                        codeCopyReset,
+                        () => sendAttempt.current === attempt,
+                      );
+                    }}
+                  >
+                    {codeCopyState === "copied" ? <Check /> : <Copy />}
+                  </button>
+                  <span
+                    className="visually-hidden"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    {codeCopyState === "copied"
+                      ? "Copied"
+                      : codeCopyState === "error"
+                        ? "Copy failed"
+                        : ""}
+                  </span>
                 </div>
-              )}
-              <ShareQRCode
-                value={directReceiveURL}
-                disabled={sendCode.trim().length < 6}
-                description="Scan with a phone to open the receive page. Keep this browser open while the direct transfer runs."
-              />
+                {sendCode.trim().length >= 6 && (
+                  <div className="direct-share-link">
+                    <label htmlFor="direct-browser-link">Browser link</label>
+                    <div className="direct-share-row">
+                      <input
+                        id="direct-browser-link"
+                        readOnly
+                        value={directReceiveURL}
+                      />
+                      <button
+                        className={`secondary-button ${directLinkCopyState}`}
+                        type="button"
+                        aria-label={
+                          directLinkCopyState === "copied"
+                            ? "Browser link copied"
+                            : directLinkCopyState === "error"
+                              ? "Browser link copy failed"
+                              : "Copy browser link"
+                        }
+                        onClick={() => {
+                          const attempt = sendAttempt.current;
+                          void copyWithFeedback(
+                            directReceiveURL,
+                            setDirectLinkCopyState,
+                            directLinkCopyReset,
+                            () => sendAttempt.current === attempt,
+                          );
+                        }}
+                      >
+                        {directLinkCopyState === "copied" ? <Check /> : <Copy />}
+                        <span role="status" aria-live="polite">
+                          {directLinkCopyState === "copied"
+                            ? "Copied"
+                            : directLinkCopyState === "error"
+                              ? "Copy failed"
+                              : "Copy"}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <ShareQRCode
+                  value={directReceiveURL}
+                  disabled={sendCode.trim().length < 6}
+                  description="Scan with a phone to open the receive page. Keep this browser open while the direct transfer runs."
+                />
+              </div>
+              <label className="send-code-format">
+                <input
+                  type="checkbox"
+                  checked={sendLetters}
+                  disabled={!canSwitchSendCode}
+                  onChange={(event) => switchSendCode(event.target.checked)}
+                />
+                Use letters instead
+              </label>
             </>
           )}
 
@@ -1893,7 +1727,7 @@ export function App() {
 
           {!storedShareReady && (
             <>
-              {sendBusy || sendProgress ? (
+              {sendProgress ? (
                 <ProgressBlock
                   progress={sendProgress}
                   status={sendStatus}
@@ -1901,9 +1735,9 @@ export function App() {
                   startedAtMilliseconds={sendProgressStartedAt.current}
                   sampledAtMilliseconds={sendProgressSampledAt.current}
                 />
-              ) : (
+              ) : !sendBusy ? (
                 <StatusMessage activity={sendActivity} message={sendStatus} />
-              )}
+              ) : null}
               {completedSend.length > 0 && sendContent !== "text" && (
                 <p className="completed-count">
                   <Check /> {completedSend.length} verified
@@ -1915,11 +1749,14 @@ export function App() {
           {!storedShareReady && (
             sendBusy ? (
               <button
-                className="primary-button inverted"
+                className="secondary-button send-cancel-button"
                 type="button"
-                onClick={() => sendAbort.current?.abort()}
+                onClick={(event) => {
+                  event.preventDefault();
+                  sendAbort.current?.abort();
+                }}
               >
-                <X /> Cancel send
+                Cancel transfer
               </button>
             ) : (
               <button
@@ -1953,11 +1790,11 @@ export function App() {
           </article>
         )}
 
+        {receiveTask && (
         <form
           id="receive"
           ref={receivePanel}
-          className={`panel receive-panel${mobileTransferPanel === "receive" ? " mobile-active" : ""}`}
-          data-tour="receive"
+          className="panel receive-panel"
           onSubmit={(event) => {
             event.preventDefault();
             if (receiveBusy || receiveCode.trim().length < 6) return;
@@ -1970,39 +1807,49 @@ export function App() {
             </span>
             <div>
               <h2>Receive</h2>
-              <p>
-                Enter a croc code or encrypted stored link. Review before saving
-                or displaying.
-              </p>
+              {!receiveOnly && (
+                <p>
+                  Enter a croc code or encrypted stored link. Review before saving
+                  or displaying.
+                </p>
+              )}
             </div>
           </div>
 
-          <label className="field-label" htmlFor="receive-code">
-            Croc code or stored link
-          </label>
-          <input
-            id="receive-code"
-            value={receiveCode}
-            disabled={receiveBusy}
-            placeholder="word-word-word or encrypted link"
-            spellCheck={false}
-            autoComplete="off"
-            autoCapitalize="none"
-            autoCorrect="off"
-            enterKeyHint="go"
-            onChange={(event) => setReceiveCode(event.target.value.replace(/\s+/g, '-'))}
-          />
-          <p className="field-help">
-            Paste or type the code, stored link, or CLI token, then press Enter
-            or select Receive.
-          </p>
+          {receiveSAS.panel}
+
+          {!receiveOnly && (
+            <>
+              <label className="field-label" htmlFor="receive-code">
+                Croc code or stored link
+              </label>
+              <input
+                id="receive-code"
+                value={receiveCode}
+                disabled={receiveBusy}
+                placeholder="word-word-word or encrypted link"
+                spellCheck={false}
+                autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
+                enterKeyHint="go"
+                onChange={(event) => setReceiveCode(event.target.value.replace(/\s+/g, '-'))}
+              />
+              <p className="field-help">
+                Paste or type the code, stored link, or CLI token, then press Enter
+                or select Receive.
+              </p>
+            </>
+          )}
 
           {offer && (
             <div className="offer" aria-live="polite">
-              <div className="offer-heading">
-                <span>{offer.kind === "text" ? "Incoming text" : "Incoming transfer"}</span>
-                <span>{formatBytes(offer.totalSize)}</span>
-              </div>
+              {offer.kind === "text" && (
+                <div className="offer-heading">
+                  <span>Incoming text</span>
+                  <span>{formatBytes(offer.totalSize)}</span>
+                </div>
+              )}
               {offer.kind === "files" ? (
                 <>
                   <ul className="file-list offer-list">
@@ -2030,11 +1877,6 @@ export function App() {
                       verified download consumes one allowed download.
                     </p>
                   )}
-                  <p>
-                    {supportsDirectoryDestination()
-                      ? "Choose a destination folder. Existing files require confirmation."
-                      : "Your browser will download each file separately."}
-                  </p>
                 </>
               ) : (
                 <p>
@@ -2042,25 +1884,7 @@ export function App() {
                   verified. Nothing will be downloaded.
                 </p>
               )}
-              <div
-                className={`button-pair ${offer.kind === "files" && supportsDirectoryDestination() ? "three" : ""}`}
-              >
-                <button
-                  className="secondary-button"
-                  type="button"
-                  onClick={refuseOffer}
-                >
-                  Refuse
-                </button>
-                {offer.kind === "files" && supportsDirectoryDestination() && (
-                  <button
-                    className="secondary-button"
-                    type="button"
-                    onClick={() => void acceptOffer(true)}
-                  >
-                    Download
-                  </button>
-                )}
+              <div className="offer-action">
                 <button
                   className="primary-button"
                   type="button"
@@ -2072,8 +1896,7 @@ export function App() {
                     </>
                   ) : (
                     <>
-                      <Download />{" "}
-                      {supportsDirectoryDestination() ? "Choose folder" : "Accept files"}
+                      <Download /> Download files
                     </>
                   )}
                 </button>
@@ -2081,7 +1904,7 @@ export function App() {
             </div>
           )}
 
-          {(receiveBusy || receiveProgress) && !offer ? (
+          {(receiveBusy || (receiveActivity === "done" && receiveProgress)) && !offer ? (
             <ProgressBlock
               progress={receiveProgress}
               status={receiveStatus}
@@ -2146,7 +1969,14 @@ export function App() {
               <button
                 className="primary-button inverted"
                 type="button"
-                onClick={() => receiveAbort.current?.abort()}
+                onClick={(event) => {
+                  // This DOM button becomes the submit button when cancelled.
+                  event.preventDefault();
+                  receiveAbort.current?.abort();
+                  setOffer(undefined);
+                  setReceiveActivity("idle");
+                  setReceiveStatus("Transfer cancelled");
+                }}
               >
                 <X /> Cancel receive
               </button>
@@ -2160,10 +1990,11 @@ export function App() {
               </button>
             ))}
         </form>
+        )}
         </section>
       )}
 
-      {!receiveOnly && workspaceMode === "ssh" && (
+      {!receiveOnly && task === "ssh" && (
         <Suspense
           fallback={
             <section className="ssh-workspace" aria-live="polite">
@@ -2183,70 +2014,86 @@ export function App() {
         </Suspense>
       )}
 
-      <details className="settings" data-tour="settings">
-        <summary>
-          <span>
-            <Settings2 /> Relay settings
-          </span>
-          <span>advanced</span>
-        </summary>
-        <form
-          className="settings-grid"
-          autoComplete="off"
-          onSubmit={(event) => event.preventDefault()}
-        >
-          <label>
-            <span>WebSocket gateway</span>
-            <input
-              value={settings.gatewayURL}
-              disabled={sendBusy || receiveBusy || sshActive}
-              spellCheck={false}
-              onChange={(event) =>
-                setSettings((current) => ({
-                  ...current,
-                  gatewayURL: event.target.value,
-                }))
-              }
-            />
-          </label>
-          <label>
-            <span>CLI relay addresses</span>
-            <input
-              value={settings.relayAddresses.join(", ")}
-              readOnly
-              spellCheck={false}
-            />
-          </label>
-          <label>
-            <span>Relay password</span>
-            <input
-              type="password"
-              name="relay-password"
-              autoComplete="off"
-              value={settings.relayPassword}
-              disabled={sendBusy || receiveBusy || sshActive}
-              onChange={(event) =>
-                setSettings((current) => ({
-                  ...current,
-                  relayPassword: event.target.value,
-                }))
-              }
-            />
-          </label>
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              checked={rememberPassword}
-              onChange={(event) => setRememberPassword(event.target.checked)}
-            />
-            <span>Remember relay password on this device</span>
-          </label>
-        </form>
-      </details>
+      <dialog
+        ref={relaySettingsDialog}
+        id="relay-settings"
+        className="relay-settings-modal"
+        aria-labelledby="relay-settings-title"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) event.currentTarget.close();
+        }}
+      >
+        <div className="relay-settings-content">
+          <header className="relay-settings-header">
+            <h2 id="relay-settings-title">Relay settings</h2>
+            <button
+              className="relay-settings-close"
+              type="button"
+              aria-label="Close relay settings"
+              onClick={() => relaySettingsDialog.current?.close()}
+            >
+              <X aria-hidden="true" />
+            </button>
+          </header>
+          <form
+            className="settings-grid"
+            autoComplete="off"
+            onSubmit={(event) => event.preventDefault()}
+          >
+            <label>
+              <span>WebSocket gateway</span>
+              <input
+                value={settings.gatewayURL}
+                disabled={sendBusy || receiveBusy || sshActive}
+                spellCheck={false}
+                onChange={(event) =>
+                  setSettings((current) => ({
+                    ...current,
+                    gatewayURL: event.target.value,
+                  }))
+                }
+              />
+            </label>
+            <label>
+              <span>CLI relay addresses</span>
+              <input
+                value={settings.relayAddresses.join(", ")}
+                readOnly
+                spellCheck={false}
+              />
+            </label>
+            <label>
+              <span>Relay password</span>
+              <input
+                type="password"
+                name="relay-password"
+                autoComplete="off"
+                value={settings.relayPassword}
+                disabled={sendBusy || receiveBusy || sshActive}
+                onChange={(event) =>
+                  setSettings((current) => ({
+                    ...current,
+                    relayPassword: event.target.value,
+                  }))
+                }
+              />
+            </label>
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={rememberPassword}
+                onChange={(event) => setRememberPassword(event.target.checked)}
+              />
+              <span>Remember relay password on this device</span>
+            </label>
+          </form>
+        </div>
+      </dialog>
 
-      <CliDownload />
-
-      <BlogTeaser />
+      <div className="home-resources">
+        <CliDownload />
+        <BlogTeaser />
+      </div>
 
       {!receiveOnly && <HomeReviews />}
 
@@ -2271,15 +2118,26 @@ export function App() {
             github
           </a>
           <span aria-hidden="true">·</span>
-          <a href="/blog">blog</a>
-          <span aria-hidden="true">·</span>
-          <a
-            href={crocWebsite}
-            target="_blank"
-            rel="noopener noreferrer"
+          <button
+            className="footer-relay-link"
+            type="button"
+            aria-haspopup="dialog"
+            aria-controls="relay-settings"
+            onClick={() => relaySettingsDialog.current?.showModal()}
           >
-            croc website
-          </a>
+            relay
+          </button>
+          <span aria-hidden="true">·</span>
+          <button
+            className="footer-theme-toggle"
+            type="button"
+            aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+            onClick={() =>
+              setTheme((current) => (current === "dark" ? "light" : "dark"))
+            }
+          >
+            {theme === "dark" ? "light mode" : "dark mode"}
+          </button>
           <span aria-hidden="true">·</span>
           <span>
             hosted with{" "}

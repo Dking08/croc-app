@@ -58,6 +58,10 @@ const (
 	LinkAddressSize = 6
 )
 
+// GVisorGSOMaxSize is a maximum allowed size of a software GSO segment.
+// This isn't a hard limit, because it is never set into packet headers.
+const GVisorGSOMaxSize = 1 << 16
+
 // Known IP address.
 var (
 	IPv4Zero = []byte{0, 0, 0, 0}
@@ -230,6 +234,20 @@ func AddrFromSlice(addr []byte) Address {
 		return AddrFrom16Slice(addr)
 	}
 	return Address{}
+}
+
+// FullPrefix returns the address with a prefix that represents a point subnet.
+func FullPrefix(a Address) AddressWithPrefix {
+	return PrefixFrom(a, a.BitLen())
+}
+
+// PrefixFrom returns an AddressWithPrefix with the provided IP address and
+// prefix length.
+func PrefixFrom(a Address, prefixLen int) AddressWithPrefix {
+	return AddressWithPrefix{
+		Address:   a,
+		PrefixLen: prefixLen,
+	}
 }
 
 // As4 returns a as a 4 byte array. It panics if the address length is not 4.
@@ -509,8 +527,8 @@ const (
 	// PacketHost indicates a packet addressed to the local host.
 	PacketHost PacketType = iota
 
-	// PacketOtherHost indicates an outgoing packet addressed to
-	// another host caught by a NIC in promiscuous mode.
+	// PacketOtherHost indicates an incoming frame addressed to another
+	// host's link address.
 	PacketOtherHost
 
 	// PacketOutgoing for a packet originating from the local host
@@ -630,7 +648,7 @@ type SendableControlMessages struct {
 type ReceivableControlMessages struct {
 	// Timestamp is the time that the last packet used to create the read data
 	// was received.
-	Timestamp time.Time `state:".(int64)"`
+	Timestamp time.Time
 
 	// HasInq indicates whether Inq is valid/set.
 	HasInq bool
@@ -850,7 +868,7 @@ type Endpoint interface {
 	// protocol-specific and is primarily used for diagnostics.
 	State() uint32
 
-	// ModerateRecvBuf should be called everytime data is copied to the user
+	// ModerateRecvBuf should be called every time data is copied to the user
 	// space. This allows for dynamic tuning of recv buffer space for a
 	// given socket.
 	//
@@ -1067,6 +1085,16 @@ func (*DefaultTTLOption) isGettableNetworkProtocolOption() {}
 
 func (*DefaultTTLOption) isSettableNetworkProtocolOption() {}
 
+// AllowExternalLoopbackTrafficOption enables or disables acceptance of martian
+// loopback packets (packets with a loopback source or destination address
+// arriving on a non-loopback NIC). It mirrors Linux's
+// net.ipv4.conf.*.route_localnet.
+type AllowExternalLoopbackTrafficOption bool
+
+func (*AllowExternalLoopbackTrafficOption) isGettableNetworkProtocolOption() {}
+
+func (*AllowExternalLoopbackTrafficOption) isSettableNetworkProtocolOption() {}
+
 // GettableTransportProtocolOption is a marker interface for transport protocol
 // options that may be queried.
 type GettableTransportProtocolOption interface {
@@ -1157,6 +1185,17 @@ type TCPAvailableCongestionControlOption string
 func (*TCPAvailableCongestionControlOption) isGettableTransportProtocolOption() {}
 
 func (*TCPAvailableCongestionControlOption) isSettableTransportProtocolOption() {}
+
+// TCPDelayedACKEnabled enables delayed ACKs for TCP. It is enabled by
+// default.
+//
+// TODO: Remove this option and TCPStats.DelayedACKs once delayed ACKs have
+// run in production without issues.
+type TCPDelayedACKEnabled bool
+
+func (*TCPDelayedACKEnabled) isGettableTransportProtocolOption() {}
+
+func (*TCPDelayedACKEnabled) isSettableTransportProtocolOption() {}
 
 // TCPModerateReceiveBufferOption enables/disables receive buffer moderation
 // for TCP.
@@ -1271,12 +1310,24 @@ type TCPInfoOption struct {
 	// SndCwnd is the congestion window, in packets.
 	SndCwnd uint32
 
+	// SndMss is the maximum TCP payload size, in bytes.
+	SndMss uint32
+
+	// TotalRetrans is the lifetime number of retransmitted TCP segments.
+	TotalRetrans uint32
+
 	// SndSsthresh is the threshold between slow start and congestion
 	// avoidance.
 	SndSsthresh uint32
 
 	// ReorderSeen indicates if reordering is seen in the endpoint.
 	ReorderSeen bool
+
+	// Timestamps is true if TCP timestamps were negotiated.
+	Timestamps bool
+
+	// SACKPermitted is true if selective acknowledgments were negotiated.
+	SACKPermitted bool
 }
 
 func (*TCPInfoOption) isGettableSocketOption() {}
@@ -2286,6 +2337,9 @@ type TCPStats struct {
 
 	// SpuriousRTORecovery is the number of spurious RTOs.
 	SpuriousRTORecovery *StatCounter
+
+	// DelayedACKs is the number of ACKs sent by the delayed ACK timer.
+	DelayedACKs *StatCounter
 
 	// ForwardMaxInFlightDrop is the number of connection requests that are
 	// dropped due to exceeding the maximum number of in-flight connection

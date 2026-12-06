@@ -13,7 +13,6 @@ import (
 
 	"github.com/rivo/uniseg"
 	"github.com/schollz/croc/v11/internal/cli"
-	"github.com/schollz/croc/v11/src/comm"
 	"github.com/schollz/croc/v11/src/croc"
 	storeapi "github.com/schollz/croc/v11/src/store"
 	"github.com/schollz/croc/v11/src/storeclient"
@@ -254,6 +253,10 @@ func formatStoredSendInstructions(
 }
 
 func sendStored(c *cli.Context) error {
+	if c.Bool("confirm") {
+		return errors.New("--confirm is only supported for live transfers; stored transfers cannot compare verification words")
+	}
+
 	if c.String("text") != "" || c.Bool("zip") || c.Bool("git") ||
 		c.String("exclude") != "" || c.String("exclude-file") != "" {
 		return errors.New("stored mode supports regular file arguments only")
@@ -278,9 +281,6 @@ func sendStored(c *cli.Context) error {
 	if err != nil {
 		return fmt.Errorf("invalid --%sexpiration: %w", prefix, err)
 	}
-
-	comm.Socks5Proxy = c.String("socks5")
-	comm.HttpProxy = c.String("connect")
 
 	client := new(storeclient.Client)
 	result, err := client.UploadWithOptions(
@@ -335,8 +335,9 @@ func sendStored(c *cli.Context) error {
 }
 
 func receiveStored(c *cli.Context, value string) error {
-	comm.Socks5Proxy = c.String("socks5")
-	comm.HttpProxy = c.String("connect")
+	if c.Bool("confirm") {
+		return errors.New("--confirm is only supported for live transfers; stored transfers cannot compare verification words")
+	}
 
 	share, err := storecrypto.ParseShare(value)
 	if err != nil {
@@ -416,8 +417,6 @@ func receiveStored(c *cli.Context, value string) error {
 
 func revokeStored(c *cli.Context, transferID string) error {
 	setDebugLevel(c)
-	comm.Socks5Proxy = c.String("socks5")
-	comm.HttpProxy = c.String("connect")
 	id := strings.TrimSpace(transferID)
 	if id == "" || c.Args().Present() {
 		return errors.New("usage: croc --revoke [transfer-id]")
