@@ -1,0 +1,62 @@
+{
+  "name": "@schollz/pqpake",
+  "version": "0.1.0",
+  "description": "Experimental native TypeScript symmetric PQ-PAKE pinned to draft-vos-cfrg-pqpake-04",
+  "type": "module",
+  "license": "BSD-3-Clause",
+  "engines": {
+    "node": ">=22.22.2"
+  },
+  "files": [
+    "typescript/dist",
+    "typescript/src",
+    "typescript/README.md",
+    "typescript/LICENSE",
+    "typescript/NOTICE",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "exports": {
+    ".": {
+      "types": "./typescript/dist/index.d.ts",
+      "import": "./typescript/dist/index.js"
+    },
+    "./browser": {
+      "types": "./typescript/dist/index.d.ts",
+      "import": "./typescript/dist/browser.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p typescript/tsconfig.json && node typescript/scripts/build.mjs",
+    "prepare": "npm run build",
+    "prepack": "npm run build",
+    "test": "npm run build && node --test typescript/test/*.test.mjs",
+    "test:browser": "npm run build && playwright test --config typescript/playwright.config.ts",
+    "typecheck": "tsc -p typescript/tsconfig.json && tsc -p typescript/tsconfig.examples.json",
+    "example": "npm run build && node --experimental-strip-types typescript/examples/exchange.ts",
+    "format:check": "prettier --check typescript/src typescript/test typescript/scripts typescript/examples typescript/*.ts typescript/*.json package.json package-lock.json typescript/README.md"
+  },
+  "dependencies": {
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@noble/post-quantum": "0.7.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "esbuild": "0.28.2",
+    "prettier": "3.10.2",
+    "typescript": "7.0.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/schollz/pqpake.git"
+  },
+  "homepage": "https://github.com/schollz/pqpake#readme",
+  "bugs": {
+    "url": "https://github.com/schollz/pqpake/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "tag": "experimental"
+  }
+}

@@ -21,6 +21,8 @@ interface Window {
   __CROC_RUNTIME_CONFIG__?: {
     gatewayURL?: string;
     relayAddresses?: string[];
+    relayCandidates?: string[];
+    publicRelay?: boolean;
     relayPassword?: string;
     store?: {
       enabled?: boolean;

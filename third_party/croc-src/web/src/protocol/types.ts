@@ -1,6 +1,15 @@
 export type MessageType =
+  | "sas-init"
+  | "sas-reveal"
+  | "sas-result"
+  | "bundle-request"
+  | "bundle-offer"
+  | "bundle-ready"
+  | "bundle-done"
+  | "bundle-closed"
   | "pake"
   | "pake-confirm"
+  | "pake-select"
   | "ssh-authorize"
   | "ssh-offer"
   | "externalip"
@@ -34,6 +43,7 @@ export interface WireFileInfo {
   md?: number;
   tf?: boolean;
   ig?: boolean;
+  p?: boolean;
 }
 
 export interface SenderInfoWire {
@@ -48,6 +58,7 @@ export interface SenderInfoWire {
   ReconnectVersion?: number;
   NextReconnectRoom?: string;
   Features?: string[];
+  BundleLimits?: import("./bundle").BundleLimits;
 }
 
 export interface RemoteFileRequestWire {
@@ -67,6 +78,7 @@ export interface OfferedFile {
   modified?: string;
   mode?: number;
   compressed?: boolean;
+  bundleEligible?: boolean;
 }
 
 export interface TransferOffer {
@@ -77,6 +89,7 @@ export interface TransferOffer {
   senderMachineID: string;
   noCompress: boolean;
   perFileCompression: boolean;
+  bundleLimits?: import("./bundle").BundleLimits;
 }
 
 export const maxTextTransferBytes = 1024 * 1024;
@@ -91,8 +104,10 @@ export interface PreparedFile {
 }
 
 export interface TransferSettings {
+  pake?: import("./pake-mode").PakeMode;
   gatewayURL: string;
   relayAddresses: string[];
+  relayCandidates?: string[];
   relayPassword: string;
   storeAPI: string;
 }
@@ -107,23 +122,40 @@ export interface FileProgress {
   totalSize: number;
 }
 
+export interface SASChallenge {
+  format: "B256";
+  sessionID: string;
+  words: [string, string];
+}
+
 export interface TransferCallbacks {
+  onVerifySAS?(challenge: SASChallenge, signal: AbortSignal): Promise<boolean>;
+  onConnectionPhase?(phase: "waiting" | "connected"): void;
   onStatus?(status: string): void;
   onProgress?(progress: FileProgress): void;
   onFileComplete?(fileName: string): void;
 }
 
-export interface ReceiveSink {
+export interface WritablePayload {
   writeAt(position: number, bytes: Uint8Array): Promise<void>;
+}
+
+export interface ReceivePayload extends WritablePayload {
   finalize(): Promise<void>;
-  hash(algorithm?: "xxhash" | "sha256"): Promise<Uint8Array>;
-  commit(): Promise<void>;
+  hash(
+    algorithm?: "xxhash" | "sha256",
+    signal?: AbortSignal,
+  ): Promise<Uint8Array>;
   abort(): Promise<void>;
+}
+
+export interface ReceiveSink extends ReceivePayload {
+  commit(): Promise<void>;
 }
 
 export interface ReceiveDestination {
   createEmptyFolder(path: string): Promise<void>;
-  openFile(file: OfferedFile): Promise<ReceiveSink>;
+  openFile(file: OfferedFile, signal?: AbortSignal): Promise<ReceiveSink>;
 }
 
 export interface ReceiveCallbacks extends TransferCallbacks {

@@ -10,20 +10,16 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	jsonv1 "encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"iter"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"tailscale.com/feature/buildfeatures"
 	"tailscale.com/tailcfg"
+	"tailscale.com/tailcfg/nodecap"
 	"tailscale.com/types/netmap"
 	"tailscale.com/util/mak"
 	"tailscale.com/util/set"
@@ -120,63 +116,6 @@ func (c *Cache) removeUnwantedKeys(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errs...)
-}
-
-// FileStore implements the [Store] interface using a directory of files, in
-// which each key is encoded as a filename in the directory.
-// The caller is responsible to ensure the directory path exists before
-// using the store methods.
-type FileStore string
-
-// List implements part of the [Store] interface.
-func (s FileStore) List(ctx context.Context, prefix string) iter.Seq2[string, error] {
-	return func(yield func(string, error) bool) {
-		des, err := os.ReadDir(string(s))
-		if os.IsNotExist(err) {
-			return // nothing to read
-		} else if err != nil {
-			yield("", err)
-			return
-		}
-
-		// os.ReadDir reports entries already sorted, and the encoding preserves that.
-		for _, de := range des {
-			key, err := hex.DecodeString(de.Name())
-			if err != nil {
-				yield("", err)
-				return
-			}
-			name := string(key)
-			if !strings.HasPrefix(name, prefix) {
-				continue
-			} else if !yield(name, nil) {
-				return
-			}
-		}
-	}
-}
-
-// Load implements part of the [Store] interface.
-func (s FileStore) Load(ctx context.Context, key string) ([]byte, error) {
-	data, err := os.ReadFile(filepath.Join(string(s), hex.EncodeToString([]byte(key))))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("key %q not found: %w", key, ErrKeyNotFound)
-	}
-	return data, err
-}
-
-// Store implements part of the [Store] interface.
-func (s FileStore) Store(ctx context.Context, key string, value []byte) error {
-	return os.WriteFile(filepath.Join(string(s), hex.EncodeToString([]byte(key))), value, 0600)
-}
-
-// Remove implements part of the [Store] interface.
-func (s FileStore) Remove(ctx context.Context, key string) error {
-	err := os.Remove(filepath.Join(string(s), hex.EncodeToString([]byte(key))))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	return err
 }
 
 // cacheKey is a type wrapper for strings used as cache keys.
@@ -276,6 +215,7 @@ func (c *Cache) UpdatePeers(ctx context.Context, update []tailcfg.NodeView, remo
 			errs = append(errs, err)
 		}
 		c.wantKeys.Delete(key)
+		delete(c.lastWrote, key)
 	}
 	return errors.Join(errs...)
 }
@@ -339,7 +279,7 @@ func (c *Cache) Load(ctx context.Context) (*netmap.NetworkMap, error) {
 	// If we successfully recovered a SelfNode, pull out its related fields.
 	if s := nm.SelfNode; s.Valid() {
 		nm.NodeKey = s.Key()
-		nm.AllCaps = make(set.Set[tailcfg.NodeCapability])
+		nm.AllCaps = make(set.Set[nodecap.Cap])
 		for _, c := range s.Capabilities().All() {
 			nm.AllCaps.Add(c)
 		}
@@ -422,6 +362,14 @@ func (c *Cache) readJSON(ctx context.Context, key cacheKey, value any) error {
 	return nil
 }
 
+func (c *Cache) Clear(ctx context.Context) error {
+	return c.store.Clear(ctx)
+}
+
+func (c *Cache) Close(ctx context.Context) error {
+	return c.store.Close(ctx)
+}
+
 // Store is the interface to persistent key-value storage used by a [Cache].
 type Store interface {
 	// List lists all the stored keys having the specified prefixes, in
@@ -443,6 +391,18 @@ type Store interface {
 	// Remove removes the specified key from the store. If the key does not exist,
 	// Remove reports success (nil).
 	Remove(ctx context.Context, key string) error
+
+	// Clear removes all entries from the store. On success, the store must
+	// contain no keys. In case of error, the implementation should attempt
+	// to remove as much as possible before giving up and reporting an error.
+	Clear(ctx context.Context) error
+
+	// Close closes the Store, releasing any resources held by the
+	// implementation, but retaining all data previously written.
+	// After caling Close, the cache will not apply any further
+	// operations to the receiver. If the implementation does not
+	// require any cleanup, Close must return nil.
+	Close(ctx context.Context) error
 }
 
 // cacheDigest computes a string digest of the specified data, for use in

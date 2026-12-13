@@ -18,6 +18,7 @@ import (
 	"log"
 	randv2 "math/rand/v2"
 	"net"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -26,7 +27,7 @@ import (
 	"tailscale.com/health"
 	"tailscale.com/ipn"
 	"tailscale.com/ipn/ipnlocal"
-	"tailscale.com/tailcfg"
+	"tailscale.com/tailcfg/nodecap"
 	xacme "tailscale.com/tempfork/acme"
 	"tailscale.com/types/logger"
 	"tailscale.com/util/mak"
@@ -360,7 +361,7 @@ var getCertPEM = func(ctx context.Context, e *extension, b *ipnlocal.LocalBacken
 		} else if !shouldRenew {
 			return previous, nil
 		}
-	} else if !errors.Is(err, ipn.ErrStateNotExist) && !errors.Is(err, errCertExpired) {
+	} else if !errors.Is(err, ipn.ErrStateNotExist) && !errors.Is(err, errCertExpired) && !errors.Is(err, errCertInvalid) {
 		return nil, err
 	}
 
@@ -391,17 +392,31 @@ var getCertPEM = func(ctx context.Context, e *extension, b *ipnlocal.LocalBacken
 		return nil, fmt.Errorf("unexpected ACME account status %q", a.Status)
 	}
 
-	// If we have a previous cert, include it in the order. Assuming we're
-	// within the ARI renewal window this should exclude us from LE rate
-	// limits.
-	// Note that this order extension will fail renewals if the ACME account key has changed
-	// since the last issuance, see
-	// https://github.com/tailscale/tailscale/issues/18251
-	var opts []xacme.OrderOption
+	// If we have a previous cert, include it in the order via the ARI
+	// "replaces" extension so LE classifies the new cert as a renewal
+	// and exempts it from the per-registered-domain rate limit. Stores
+	// that can tell the current ACME account did not issue the previous
+	// cert opt out via [ARIReplacesAllower]; see #18251. If the CA
+	// rejects it, [authorizeOrder] retries without it.
+	var replaces *x509.Certificate
 	if previous != nil && !envknob.Bool("TS_DEBUG_ACME_FORCE_RENEWAL") {
 		prevCrt, err := parseCertificate(previous)
 		if err == nil {
-			opts = append(opts, xacme.WithOrderReplacesCert(prevCrt))
+			useReplaces := true
+			if a, ok := cs.(ARIReplacesAllower); ok {
+				if allowed, err := a.ShouldUseARIReplacesForRenewal(domain); err != nil {
+					// Fail open: an error means we couldn't check
+					// eligibility, not that the account is misaligned.
+					logf("acme: failed to check ARI 'replaces' eligibility for %q, defaulting to use it: %v", domain, err)
+				} else {
+					useReplaces = allowed
+				}
+			}
+			if useReplaces {
+				replaces = prevCrt
+			} else {
+				logf("account key mismatch for previous cert; skipping ARI 'replaces' hint")
+			}
 		}
 	}
 
@@ -410,7 +425,7 @@ var getCertPEM = func(ctx context.Context, e *extension, b *ipnlocal.LocalBacken
 		logf:      logf,
 		traceACME: traceACME,
 		domain:    domain,
-		opts:      opts,
+		replaces:  replaces,
 	}
 	if e.shouldUseACMETLSALPN01(b, domain, previous, logf) {
 		issueArgs.challengeType = acmeChallengeTLSALPN01
@@ -460,12 +475,12 @@ func (e *extension) ensureAccount(ctx context.Context, ac *xacme.Client, logf lo
 }
 
 type acmeCertIssueArgs struct {
-	cs            certStore          // certificate and ACME account storage
-	logf          logger.Logf        // logs ACME progress and failures
-	traceACME     func(any)          // optional hook for logging ACME messages
-	domain        string             // certificate domain being issued
-	opts          []xacme.OrderOption // ACME order options
-	challengeType acmeChallengeType  // challenge type to fulfill
+	cs            certStore         // certificate and ACME account storage
+	logf          logger.Logf       // logs ACME progress and failures
+	traceACME     func(any)         // optional hook for logging ACME messages
+	domain        string            // certificate domain being issued
+	replaces      *x509.Certificate // previous cert to name in the ARI "replaces" field, or nil
+	challengeType acmeChallengeType // challenge type to fulfill
 }
 
 func (args acmeCertIssueArgs) baseDomain() string { return strings.TrimPrefix(args.domain, "*.") }
@@ -509,7 +524,7 @@ func (e *extension) issueACMECert(ctx context.Context, b *ipnlocal.LocalBackend,
 	} else {
 		authzIDs = []xacme.AuthzID{{Type: "dns", Value: args.domain}}
 	}
-	order, err := ac.AuthorizeOrder(ctx, authzIDs, args.opts...)
+	order, err := authorizeOrder(ctx, ac, authzIDs, args.replaces, args.logf)
 	if err != nil {
 		return nil, err
 	}
@@ -545,6 +560,24 @@ func (e *extension) issueACMECert(ctx context.Context, b *ipnlocal.LocalBackend,
 		default:
 			return nil, fmt.Errorf("unknown ACME challenge type %q", args.challengeType)
 		}
+	}
+
+	// Wait for each authorization to settle before waiting on the order.
+	// When validation fails, the order reports only "invalid". The CA's
+	// reason is on the authorization's challenge. For dns-01 that is
+	// usually that it found no TXT record, or found the wrong one.
+	// WaitAuthorization returns it as an [*xacme.AuthorizationError].
+	// See tailscale/tailscale#21759.
+	for _, aurl := range order.AuthzURLs {
+		az, err := ac.WaitAuthorization(ctx, aurl)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			args.logf("acme: WaitAuthorization: %v", err)
+			return nil, err
+		}
+		args.traceACME(az)
 	}
 
 	orderURI := order.URI
@@ -597,6 +630,33 @@ func (e *extension) issueACMECert(ctx context.Context, b *ipnlocal.LocalBackend,
 	e.domainRenewed(args.domain)
 
 	return &ipnlocal.TLSCertKeyPair{CertPEM: certPEM.Bytes(), KeyPEM: privPEM.Bytes()}, nil
+}
+
+// authorizeOrder creates an order for ids, naming replaces in the ARI
+// "replaces" field if non-nil. If the CA rejects that, it retries once
+// without the field, as not every store can tell whether the current ACME
+// account issued replaces, and the CA also rejects a replaces that another
+// order already names. See tailscale/tailscale#22042.
+func authorizeOrder(ctx context.Context, ac *xacme.Client, ids []xacme.AuthzID, replaces *x509.Certificate, logf logger.Logf) (*xacme.Order, error) {
+	if replaces == nil {
+		return ac.AuthorizeOrder(ctx, ids)
+	}
+	order, err := ac.AuthorizeOrder(ctx, ids, xacme.WithOrderReplacesCert(replaces))
+	if err == nil || !isOrderRejected(err) {
+		return order, err
+	}
+	logf("acme: order with ARI 'replaces' rejected, retrying without it: %v", err)
+	return ac.AuthorizeOrder(ctx, ids)
+}
+
+// isOrderRejected reports whether the CA refused the order request. Rate
+// limits don't count, as a plain order would be limited too.
+func isOrderRejected(err error) bool {
+	ae, ok := errors.AsType[*xacme.Error](err)
+	if !ok {
+		return false
+	}
+	return ae.StatusCode >= 400 && ae.StatusCode < 500 && ae.StatusCode != http.StatusTooManyRequests
 }
 
 func fulfillACMEDNS01Challenge(ctx context.Context, b *ipnlocal.LocalBackend, ac *xacme.Client, az *xacme.Authorization, logf logger.Logf, traceACME func(any)) error {
@@ -690,7 +750,7 @@ func (e *extension) resolveCertDomain(b *ipnlocal.LocalBackend, domain string) (
 
 	// Wildcard request like "*.node.ts.net".
 	if base, ok := strings.CutPrefix(domain, "*."); ok {
-		if !nm.AllCaps.Contains(tailcfg.NodeAttrDNSSubdomainResolve) {
+		if !nm.AllCaps.Contains(nodecap.DNSSubdomainResolve) {
 			return "", fmt.Errorf("wildcard certificates are not enabled for this node")
 		}
 		if !slices.Contains(certDomains, base) {

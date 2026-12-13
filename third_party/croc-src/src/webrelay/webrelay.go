@@ -37,8 +37,12 @@ const (
 
 // Config configures the unified croc web server.
 type Config struct {
-	ListenAddress string
-	RelayHosts    []string
+	// ResolveRelays supplies a DNS directory; nil uses the default resolver when
+	// no explicit RelayHost or RelayHosts is configured.
+	ResolveRelays  func(context.Context) (publicrelay.Directory, error)
+	DiscoverRelays bool
+	ListenAddress  string
+	RelayHosts     []string
 	// RelayHost is retained as a single-host configuration shorthand.
 	RelayHost      string
 	AllowedPorts   []string
@@ -57,6 +61,14 @@ type Config struct {
 }
 
 type handler struct {
+	routes                 http.Handler
+	routeMu                sync.RWMutex
+	refreshMu              sync.Mutex
+	resolveRelays          func(context.Context) (publicrelay.Directory, error)
+	nextRefresh            time.Time
+	activeAddresses        map[string]int
+	compatibilityAddresses []string
+
 	relayHosts     []string
 	allowedPorts   map[string]struct{}
 	originPatterns []string
@@ -66,10 +78,12 @@ type handler struct {
 }
 
 type runtimeConfig struct {
-	GatewayURL     string             `json:"gatewayURL"`
-	RelayAddresses []string           `json:"relayAddresses"`
-	RelayPassword  string             `json:"relayPassword"`
-	Store          store.PublicConfig `json:"store"`
+	GatewayURL      string             `json:"gatewayURL"`
+	RelayAddresses  []string           `json:"relayAddresses"`
+	RelayCandidates []string           `json:"relayCandidates,omitempty"`
+	PublicRelay     bool               `json:"publicRelay,omitempty"`
+	RelayPassword   string             `json:"relayPassword"`
+	Store           store.PublicConfig `json:"store"`
 }
 
 // Handler returns the unified croc web handler. It serves the embedded client,
@@ -91,10 +105,12 @@ func Handler(config Config) (http.Handler, error) {
 	}
 
 	h := &handler{
-		relayHosts:     normalized.RelayHosts,
-		allowedPorts:   make(map[string]struct{}, len(normalized.AllowedPorts)),
-		originPatterns: normalized.OriginPatterns,
-		dialTimeout:    normalized.DialTimeout,
+		activeAddresses: make(map[string]int),
+		resolveRelays:   normalized.ResolveRelays,
+		relayHosts:      normalized.RelayHosts,
+		allowedPorts:    make(map[string]struct{}, len(normalized.AllowedPorts)),
+		originPatterns:  normalized.OriginPatterns,
+		dialTimeout:     normalized.DialTimeout,
 		runtimeConfig: runtimeConfig{
 			GatewayURL: "/ws",
 			RelayAddresses: func() []string {
@@ -117,6 +133,13 @@ func Handler(config Config) (http.Handler, error) {
 	for _, port := range normalized.AllowedPorts {
 		h.allowedPorts[port] = struct{}{}
 	}
+	if normalized.DiscoverRelays && h.resolveRelays == nil {
+		h.resolveRelays = publicrelay.DefaultResolver().Resolve
+	}
+	h.runtimeConfig.PublicRelay = h.resolveRelays != nil
+	if err := h.refreshDirectory(context.Background(), true); err != nil {
+		return nil, err
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", h.health)
@@ -130,7 +153,8 @@ func Handler(config Config) (http.Handler, error) {
 		mux.Handle("/api/v1/store/transfers/", normalized.StoreService)
 	}
 	mux.Handle("/", h.static)
-	return mux, nil
+	h.routes = mux
+	return h, nil
 }
 
 // Run starts the unified web client and relay bridge and blocks until the
@@ -170,6 +194,10 @@ func Run(ctx context.Context, config Config) error {
 		return err
 	}
 
+	refreshCtx, stopRefresh := context.WithCancel(ctx)
+	defer stopRefresh()
+	relayHandler := httpHandler.(*handler)
+	go relayHandler.refreshLoop(refreshCtx)
 	server := &http.Server{
 		Addr:              normalized.ListenAddress,
 		Handler:           httpHandler,
@@ -181,11 +209,14 @@ func Run(ctx context.Context, config Config) error {
 		go normalized.StoreService.RunCleanup(ctx)
 	}
 	go func() {
+		relayHandler.routeMu.RLock()
+		relaySummary := strings.Join(relayHandler.runtimeConfig.RelayAddresses, ",")
+		relayHandler.routeMu.RUnlock()
 		log.Infof(
 			"starting croc web server on %s for %s via %s (%s)",
 			normalized.ListenAddress,
 			normalized.PublicAddress,
-			strings.Join(normalized.RelayHosts, ","),
+			relaySummary,
 			strings.Join(normalized.AllowedPorts, ","),
 		)
 		errc <- server.ListenAndServe()
@@ -219,7 +250,8 @@ func normalizeConfig(config Config) (Config, error) {
 		if config.RelayHost != "" {
 			config.RelayHosts = []string{config.RelayHost}
 		} else {
-			config.RelayHosts = publicrelay.Relays()
+			config.RelayHosts = publicrelay.FallbackRelays()
+			config.DiscoverRelays = true
 		}
 	}
 	if config.RelayPassword == "" {
@@ -295,7 +327,12 @@ func (h *handler) config(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if err := h.refreshDirectory(r.Context(), false); err != nil {
+		log.Debugf("relay directory refresh: %v", err)
+	}
+	h.routeMu.RLock()
 	payload, err := json.Marshal(h.runtimeConfig)
+	h.routeMu.RUnlock()
 	if err != nil {
 		http.Error(w, "could not create runtime configuration", http.StatusInternalServerError)
 		return
@@ -331,23 +368,20 @@ func (h *handler) websocket(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	relayIndex, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("relay")))
-	if err != nil || relayIndex < 0 || relayIndex >= len(h.relayHosts) {
-		http.Error(w, "relay index is not allowed", http.StatusForbidden)
+	address, port, allowed := h.acquireRelay(r)
+	if !allowed {
+		http.Error(w, "relay address or port is not allowed", http.StatusForbidden)
 		return
 	}
-	port := strings.TrimSpace(r.URL.Query().Get("port"))
-	if _, allowed := h.allowedPorts[port]; !allowed {
-		http.Error(w, "relay port is not allowed", http.StatusForbidden)
-		return
-	}
+	defer h.releaseRelay(address)
+	host, _, _ := net.SplitHostPort(address)
 
 	dialCtx, cancelDial := context.WithTimeout(r.Context(), h.dialTimeout)
 	defer cancelDial()
 	upstream, err := (&net.Dialer{}).DialContext(
 		dialCtx,
 		"tcp",
-		net.JoinHostPort(h.relayHosts[relayIndex], port),
+		net.JoinHostPort(host, port),
 	)
 	if err != nil {
 		http.Error(w, "relay is unavailable", http.StatusBadGateway)
@@ -397,6 +431,7 @@ type staticHandler struct {
 	files              fs.FS
 	fileServer         http.Handler
 	index              []byte
+	shareIndex         []byte
 	htmlPages          map[string][]byte
 	installer          []byte
 	trackCurlInstaller func()
@@ -412,8 +447,13 @@ func newStaticHandler(
 	if files == nil {
 		return nil, errors.New("static file system cannot be empty")
 	}
+	// Third-party scripts can read the decryption key in a share URL fragment.
+	shareIndex, err := fs.ReadFile(files, "index.html")
+	if err != nil {
+		return nil, fmt.Errorf("read stored-share entry point: %w", err)
+	}
 	htmlPages := make(map[string][]byte)
-	err := fs.WalkDir(files, ".", func(filePath string, entry fs.DirEntry, walkErr error) error {
+	err = fs.WalkDir(files, ".", func(filePath string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -444,6 +484,7 @@ func newStaticHandler(
 		files:              files,
 		fileServer:         http.FileServer(http.FS(files)),
 		index:              index,
+		shareIndex:         shareIndex,
 		htmlPages:          htmlPages,
 		installer:          installer,
 		trackCurlInstaller: trackCurlInstaller,
@@ -515,6 +556,16 @@ func (h *staticHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.URL.Path == "/s" || strings.HasPrefix(r.URL.Path, "/s/") {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Length", strconv.Itoa(len(h.shareIndex)))
+		if r.Method == http.MethodGet {
+			_, _ = w.Write(h.shareIndex)
+		}
+		return
+	}
 	if r.URL.Path == "/__croc_download__" ||
 		strings.HasPrefix(r.URL.Path, "/__croc_download__/") {
 		// This namespace is handled entirely by the download service worker. If
@@ -581,7 +632,7 @@ func (h *staticHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write(page)
 		}
 		return
-	} else if requested == "croc-download-sw.js" || requested == "croc-worker.js" || requested == "croc-ssh-worker.js" {
+	} else if requested == "croc-download-sw.js" || requested == "croc-ssh-worker.js" {
 		w.Header().Set("Cache-Control", "no-cache")
 	} else if strings.HasPrefix(requested, "assets/") {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")

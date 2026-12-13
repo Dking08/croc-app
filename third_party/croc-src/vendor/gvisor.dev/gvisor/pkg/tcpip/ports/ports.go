@@ -22,7 +22,6 @@ import (
 	"gvisor.dev/gvisor/pkg/rand"
 	"gvisor.dev/gvisor/pkg/sync"
 	"gvisor.dev/gvisor/pkg/tcpip"
-	"gvisor.dev/gvisor/pkg/tcpip/header"
 )
 
 const (
@@ -127,9 +126,15 @@ type deviceToDest map[tcpip.NICID]destToCounter
 // If either of the port reuse flags is enabled on any of the nodes, all nodes
 // sharing a port must share at least one reuse flag. This matches Linux's
 // behavior.
+//
+// Reuse flags only apply to a specified port. A port picked for a reservation
+// without a port (!portSpecified) must not be in use, whatever its flags.
 func (dd deviceToDest) isAvailable(res Reservation, portSpecified bool) bool {
 	flagBits := res.Flags.Bits()
 	if res.BindToDevice == 0 {
+		if !portSpecified {
+			return false
+		}
 		intersection := FlagMask
 		for _, dest := range dd {
 			flags, count := dest.intersectionFlags(res)
@@ -143,9 +148,6 @@ func (dd deviceToDest) isAvailable(res Reservation, portSpecified bool) bool {
 				return false
 			}
 		}
-		if !portSpecified && res.Transport == header.TCPProtocolNumber {
-			return false
-		}
 		return true
 	}
 
@@ -158,7 +160,7 @@ func (dd deviceToDest) isAvailable(res Reservation, portSpecified bool) bool {
 			if intersection&flagBits == 0 {
 				return false
 			}
-			if !portSpecified && res.Transport == header.TCPProtocolNumber {
+			if !portSpecified {
 				return false
 			}
 		}
@@ -171,7 +173,7 @@ func (dd deviceToDest) isAvailable(res Reservation, portSpecified bool) bool {
 			if intersection&flagBits == 0 {
 				return false
 			}
-			if !portSpecified && res.Transport == header.TCPProtocolNumber {
+			if !portSpecified {
 				return false
 			}
 		}

@@ -214,6 +214,9 @@ func (gb *groBucket) found(gd *GRO, groPkt *groPacket, flushGROPkt bool, pkt *st
 		groPkt = nil
 	} else if groPkt != nil {
 		// Merge pkt in to GRO packet.
+		if groPkt.pkt.GROSegmentSize == 0 {
+			groPkt.pkt.GROSegmentSize = uint16(groPkt.payloadSize())
+		}
 		pkt.Data().TrimFront(len(ipHdr) + int(dataOff))
 		groPkt.pkt.Data().Merge(pkt.Data())
 		// Update the IP total length.
@@ -548,9 +551,9 @@ func (gd *GRO) bucketForPacket6(ipHdr header.IPv6, tcpHdr header.TCP) int {
 // Flush sends all packets up the stack.
 func (gd *GRO) Flush() {
 	for i := range gd.buckets {
-		for groPkt := gd.buckets[i].packets.Front(); groPkt != nil; groPkt = groPkt.Next() {
-			pkt := groPkt.pkt
-			gd.buckets[i].removeOne(groPkt)
+		b := &gd.buckets[i]
+		for b.count > 0 {
+			pkt := b.removeOldest()
 			gd.handlePacket(pkt)
 			pkt.DecRef()
 		}
