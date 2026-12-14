@@ -8,12 +8,36 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/schollz/pake/v3"
 	"golang.org/x/crypto/hkdf"
 )
 
+// Mode selects the allowed peer-transfer handshakes, independently of SPAKE2's curve.
+type Mode string
+
 const (
+	ModeAuto   Mode = "auto"
+	ModeSPAKE2 Mode = "spake2"
+	ModePQ     Mode = "pq"
+)
+
+// ParseMode normalizes the default spelling and rejects unsupported modes.
+func ParseMode(value string) (Mode, error) {
+	mode := Mode(strings.ToLower(strings.TrimSpace(value)))
+	if mode == "" {
+		mode = ModeAuto
+	}
+	if mode != ModeAuto && mode != ModeSPAKE2 && mode != ModePQ {
+		return "", fmt.Errorf("invalid PAKE mode %q (choose auto, spake2 or pq)", value)
+	}
+	return mode, nil
+}
+
+const (
+	// DefaultCurve is the peer PAKE default; explicit curve choices remain supported.
+	DefaultCurve = "p384"
 	// ProtocolVersion is the fail-closed croc peer PAKE protocol version.
 	ProtocolVersion = 2
 	// SaltSize is the required peer key-schedule salt size.
@@ -39,11 +63,14 @@ type Context struct {
 	Salt      []byte
 }
 
-// Keys contains the traffic key and the role-specific confirmation tags.
+// Keys contains the traffic key, role-specific confirmation tags, and a
+// separately derived SAS root bound to the transcript identified by SessionID.
 type Keys struct {
 	EncryptionKey []byte
 	ConfirmationA []byte
 	ConfirmationB []byte
+	SASRoot       []byte
+	SessionID     []byte
 }
 
 // Identities returns the ordered, implicit participant identities for a croc
@@ -113,7 +140,15 @@ func Derive(sharedKey []byte, context Context) (Keys, error) {
 	encryptionKey := append([]byte(nil), material[:32]...)
 	confirmationKeyA := material[32:64]
 	confirmationKeyB := material[64:96]
+	sasRoot := make([]byte, 32)
+	if _, err = io.ReadFull(hkdf.New(sha256.New, sharedKey, context.Salt,
+		frame([]byte("croc/sas/root/v1"), transcript)), sasRoot); err != nil {
+		return Keys{}, fmt.Errorf("derive SAS root: %w", err)
+	}
+	sessionID := sha256.Sum256(transcript)
 	return Keys{
+		SASRoot:       sasRoot,
+		SessionID:     append([]byte(nil), sessionID[:]...),
 		EncryptionKey: encryptionKey,
 		ConfirmationA: confirmationTag(confirmationKeyA, transcript),
 		ConfirmationB: confirmationTag(confirmationKeyB, transcript),

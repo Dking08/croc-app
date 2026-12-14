@@ -50,9 +50,9 @@ RUN yes | sdkmanager --licenses > /dev/null && \
 # ── 3. Exact Go version (must match F-Droid's srclibs pin) ───────────────────
 # Build both stages from source. Go 1.27 needs Go >= 1.24.6; the first
 # stage keeps this working with Debian trixie's older bootstrap compiler.
-# F-Droid builds also need their Go srclib pin updated to go1.27.1.
+# Keep the F-Droid Go srclib pin in sync with GO_VERSION.
 ENV GO_BOOTSTRAP_VERSION=1.25.3
-ENV GO_VERSION=1.27.1
+ENV GO_VERSION=1.27.4
 
 RUN set -eu; \
     for go_version in "$GO_BOOTSTRAP_VERSION" "$GO_VERSION"; do \

@@ -27,11 +27,55 @@ type rawRelayDialResult struct {
 }
 
 type relayControlResult struct {
-	connection *comm.Comm
-	address    string
-	banner     string
-	externalIP string
-	capability string
+	connection         *comm.Comm
+	address            string
+	banner             string
+	externalIP         string
+	capability         string
+	probeAuthenticated bool
+	localIPs           []string
+}
+
+// Compatibility lookups are sequential: different public hostnames can point
+// to the same relay, and simultaneous room joins could pair two receivers with
+// one another. A TCP/relay handshake alone never selects a candidate.
+func (c *Client) connectReceiverPublicRelayControl(ctx context.Context, addresses ...string) (relayControlResult, error) {
+	if len(c.Options.RelayCandidates) == 0 || c.Options.IP != "" || c.Options.OnlyLocal {
+		return c.connectRelayControlContext(ctx, addresses...)
+	}
+	var failures []error
+	for i, address := range c.Options.RelayCandidates {
+		if err := ctx.Err(); err != nil {
+			return relayControlResult{}, err
+		}
+		budget := 3 * time.Second
+		if i == 0 {
+			// Give the code-selected relay time for relay authentication and
+			// the peer's authenticated probe on high-latency connections.
+			budget = 6 * time.Second
+		}
+		attemptCtx, cancel := context.WithTimeout(ctx, budget)
+		route, err := c.connectRelayControlContext(attemptCtx, address)
+		if err == nil {
+			stopClose := context.AfterFunc(attemptCtx, route.connection.Close)
+			route.localIPs, err = c.requestLocalIPs(route.connection, func(conn *comm.Comm) ([]byte, error) {
+				return receiveControlFrameWithBudget(conn, localProbeReadTimeout)
+			})
+			stopped := stopClose()
+			if err == nil && stopped && attemptCtx.Err() == nil {
+				cancel()
+				route.probeAuthenticated = true
+				return route, nil
+			}
+			if err == nil {
+				err = attemptCtx.Err()
+			}
+			route.connection.Close()
+		}
+		cancel()
+		failures = append(failures, fmt.Errorf("%s: %w", address, err))
+	}
+	return relayControlResult{}, fmt.Errorf("could not authenticate a sender on the known relays: %w", errors.Join(failures...))
 }
 
 type receiverRelayAttempt struct {
@@ -41,6 +85,12 @@ type receiverRelayAttempt struct {
 }
 
 func raceRelayTCP(ctx context.Context, addresses []string, timeout, stagger time.Duration) (*comm.Comm, string, error) {
+	return raceRelayTCPWithDialer(ctx, addresses, timeout, stagger, func(ctx context.Context, address string, timeout time.Duration) (*comm.Comm, error) {
+		return comm.NewConnectionContext(ctx, address, timeout)
+	})
+}
+
+func raceRelayTCPWithDialer(ctx context.Context, addresses []string, timeout, stagger time.Duration, dial func(context.Context, string, time.Duration) (*comm.Comm, error)) (*comm.Comm, string, error) {
 	unique := make([]string, 0, len(addresses))
 	for _, address := range addresses {
 		address = normalizeRelayAddress(address)
@@ -71,7 +121,7 @@ func raceRelayTCP(ctx context.Context, addresses []string, timeout, stagger time
 					return
 				}
 			}
-			connection, err := comm.NewConnectionContext(ctx, address, timeout)
+			connection, err := dial(ctx, address, timeout)
 			result := rawRelayDialResult{connection: connection, address: address, err: err}
 			select {
 			case results <- result:
@@ -184,7 +234,7 @@ func (c *Client) connectReceiverRelayControl(publicAddresses ...string) (relayCo
 			case <-routeCtx.Done():
 				return
 			}
-			result, err := c.connectRelayControlContext(routeCtx, publicAddresses...)
+			result, err := c.connectReceiverPublicRelayControl(routeCtx, publicAddresses...)
 			attempt := receiverRelayAttempt{result: result, err: err}
 			select {
 			case attempts <- attempt:

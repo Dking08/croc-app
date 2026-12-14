@@ -30,28 +30,40 @@ const ()
 // Lock locks m.
 // +checklocksignore
 func (m *forwarderRequestMutex) Lock() {
-	locking.AddGLock(forwarderRequestprefixIndex, -1)
+	locking.AddGLock(forwarderRequestprefixIndex, -1) // escapes: lockdep.
 	m.mu.Lock()
 }
 
 // NestedLock locks m knowing that another lock of the same type is held.
 // +checklocksignore
 func (m *forwarderRequestMutex) NestedLock(i forwarderRequestlockNameIndex) {
-	locking.AddGLock(forwarderRequestprefixIndex, int(i))
+	locking.AddGLock(forwarderRequestprefixIndex, int(i)) // escapes: lockdep.
 	m.mu.Lock()
 }
 
 // Unlock unlocks m.
 // +checklocksignore
 func (m *forwarderRequestMutex) Unlock() {
-	locking.DelGLock(forwarderRequestprefixIndex, -1)
+	locking.DelGLock(forwarderRequestprefixIndex, -1) // escapes: lockdep.
 	m.mu.Unlock()
 }
 
 // NestedUnlock unlocks m knowing that another lock of the same type is held.
 // +checklocksignore
 func (m *forwarderRequestMutex) NestedUnlock(i forwarderRequestlockNameIndex) {
-	locking.DelGLock(forwarderRequestprefixIndex, int(i))
+	locking.DelGLock(forwarderRequestprefixIndex, int(i)) // escapes: lockdep.
+	m.mu.Unlock()
+}
+
+// LockBypass locks m without executing the validator.
+// +checklocksignore
+func (m *forwarderRequestMutex) LockBypass() {
+	m.mu.Lock()
+}
+
+// UnlockBypass undoes a single LockBypass call.
+// +checklocksignore
+func (m *forwarderRequestMutex) UnlockBypass() {
 	m.mu.Unlock()
 }
 

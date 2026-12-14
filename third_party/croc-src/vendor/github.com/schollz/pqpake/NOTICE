@@ -1,0 +1,20 @@
+This implementation follows the algorithms in draft-vos-cfrg-pqpake-04,
+by Jelle Vos, Stanislaw Jarecki, and Christopher A. Wood, and the CPace,
+Kemeleon, and RFC 9380 specifications it references.
+
+Archived Internet-Drafts under spec/ retain their original copyright and
+IETF Trust Legal Provisions notices. Their code components, including
+pseudocode and test vectors, are subject to the Revised BSD License described
+in Section 4.e of the IETF Trust Legal Provisions. These source documents
+are not relicensed under this repository's own-code license.
+
+The JSON fixtures in testdata/ are unmodified copies from the draft authors'
+reference implementations, at the commits and URLs in spec/sources.json.
+The CPace fixture is from the CFRG CPace reference implementation by
+Michel Abdalla, Bjoern Haase, and Julia Hesse. See the archived specifications
+for their copyright and legal notices.
+
+Go dependencies retain their own licenses in their respective module source
+distributions. No dependency implementation is copied into the Go source. The generated
+TypeScript browser bundle includes Noble code; its complete MIT notices
+are retained in typescript/NOTICE and copied beside the bundle at build time.

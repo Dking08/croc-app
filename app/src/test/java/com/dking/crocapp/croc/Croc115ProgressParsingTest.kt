@@ -9,7 +9,7 @@ import org.junit.Test
 
 class Croc115ProgressParsingTest {
 
-    private val progressLineRegex = Regex("""^\s*(.+?)\s+(\d+)%\s*\|.*?\|\s*\((.+?)\)\s*(?:(\d+)/(\d+))?""")
+    private val progressLineRegex = CrocProcess.progressLineRegex
     private val sizeInProgressRegex = Regex("""(\d+(?:\.\d+)?)\s*([a-zA-Z]+)?\s*/\s*(\d+(?:\.\d+)?)\s*([a-zA-Z]+)""")
     private val peerIpRegex = Regex("""(?:->|<-)([0-9a-fA-F:.]+)""")
 
@@ -85,14 +85,12 @@ class Croc115ProgressParsingTest {
         val match = progressLineRegex.find(line)
         assertNotNull(match)
 
-        val rawName = match!!.groupValues[1].trim()
-        val percent = match.groupValues[2].toIntOrNull() ?: 0
-        val sizeSection = match.groupValues[3]
+        val (_, _, rawName, percent, sizeSection) = match!!.destructured
 
         val cleanedName = rawName.removePrefix("Uploading ").trim()
         assertEquals("report.pdf...", cleanedName)
         assertEquals("report.pdf", cleanedName.removeSuffix("..."))
-        assertEquals(45, percent)
+        assertEquals("45", percent)
         assertEquals("450 kB / 1.0 MB, 1.2 MB/s", sizeSection)
     }
 
@@ -102,14 +100,13 @@ class Croc115ProgressParsingTest {
         val match = progressLineRegex.find(line)
         assertNotNull(match)
 
-        val rawName = match!!.groupValues[1].trim()
-        val percent = match.groupValues[2].toIntOrNull() ?: 0
+        val (_, _, rawName, percent) = match!!.destructured
         val cleanedName = rawName.removePrefix("Uploading ").trim()
 
         val multiFilesMatch = Regex("""^(\d+)\s+files""").find(cleanedName)
         assertNotNull(multiFilesMatch)
         assertEquals(3, multiFilesMatch!!.groupValues[1].toInt())
-        assertEquals(60, percent)
+        assertEquals("60", percent)
     }
 
     @Test
@@ -118,10 +115,25 @@ class Croc115ProgressParsingTest {
         val match = progressLineRegex.find(line)
         assertNotNull(match)
 
-        assertEquals("document.txt", match!!.groupValues[1].trim())
-        assertEquals(100, match.groupValues[2].toInt())
-        assertEquals("1", match.groupValues[4])
-        assertEquals("2", match.groupValues[5])
+        val (_, _, name, percent, _, file, count) = match!!.destructured
+        assertEquals("document.txt", name.trim())
+        assertEquals("100", percent)
+        assertEquals("1", file)
+        assertEquals("2", count)
+    }
+
+    @Test
+    fun testProgressLineParsing_withBundledFileCountPrefix() {
+        val line = "2/3 image.png 42% |========            | (42/100 kB, 1.2 MB/s)"
+        val match = progressLineRegex.find(line)
+        assertNotNull(match)
+
+        val (file, count, name, percent, sizeSection) = match!!.destructured
+        assertEquals("2", file)
+        assertEquals("3", count)
+        assertEquals("image.png", name)
+        assertEquals("42", percent)
+        assertEquals("42/100 kB, 1.2 MB/s", sizeSection)
     }
 
     @Test
@@ -145,6 +157,9 @@ class Croc115ProgressParsingTest {
     fun testTransportPreferences_customAdvancedSettingsCheck() {
         val defaultPrefs = CrocPreferences()
         assertFalse(defaultPrefs.hasCustomAdvancedSettings)
+        assertEquals("auto", defaultPrefs.pakeCurve)
+        assertTrue(CrocPreferences(pakeCurve = "p256").hasCustomAdvancedSettings)
+        assertTrue(CrocPreferences(verifyTransferWords = true).hasCustomAdvancedSettings)
         assertEquals("auto", defaultPrefs.transferTransport)
 
         val derpPrefs = CrocPreferences(transferTransport = "derp")
@@ -152,6 +167,17 @@ class Croc115ProgressParsingTest {
 
         val relayPrefs = CrocPreferences(transferTransport = "relay")
         assertTrue(relayPrefs.hasCustomAdvancedSettings)
+    }
+
+    @Test
+    fun testVerificationWords_acceptsOnlyTheCliPrompt() {
+        val prompt = CrocProcess.verificationWords
+        assertEquals(
+            "whiskey exhibit",
+            prompt.matchEntire("Verification words: whiskey exhibit")?.groupValues?.get(1)
+        )
+        assertFalse(prompt.matches("Receiving 'Verification words: whiskey exhibit'"))
+        assertFalse(prompt.matches("Verification words: whiskey exhibit 100%"))
     }
 
     @Test
@@ -205,9 +231,8 @@ class Croc115ProgressParsingTest {
         val match = progressLineRegex.find(transferLine)
         assertNotNull(match)
 
-        val rawName = match!!.groupValues[1].trim()
-        val percent = match.groupValues[2].toIntOrNull() ?: 0
-        val sizeSection = match.groupValues[3]
+        val (_, _, rawName, percentText, sizeSection) = match!!.destructured
+        val percent = percentText.toIntOrNull() ?: 0
 
         var cleanedName = rawName
         val unElided = cleanedName.removeSuffix("...").trim()

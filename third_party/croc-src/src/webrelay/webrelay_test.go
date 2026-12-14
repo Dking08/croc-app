@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/schollz/croc/v11/src/publicrelay"
 	"github.com/schollz/croc/v11/src/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -61,7 +62,13 @@ func startEchoServer(t *testing.T) (host, port string) {
 func TestNormalizeConfigAllowsPublicRelayPortPools(t *testing.T) {
 	config, err := normalizeConfig(Config{})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"1.getcroc.com", "2.getcroc.com", "3.getcroc.com", "4.getcroc.com"}, config.RelayHosts)
+	var hosts []string
+	for _, address := range publicrelay.FallbackRelays() {
+		host, _, err := net.SplitHostPort(address)
+		require.NoError(t, err)
+		hosts = append(hosts, host)
+	}
+	assert.Equal(t, hosts, config.RelayHosts)
 	assert.Equal(
 		t,
 		[]string{"9009", "9010", "9011", "9012", "9013", "9014", "9015", "9016", "9017"},
@@ -291,6 +298,35 @@ func TestGoogleAdSenseConfig(t *testing.T) {
 				assert.Contains(t, recorder.Body.String(), testCase.wantScript)
 			}
 		})
+	}
+}
+
+func TestStoredShareHTMLExcludesThirdPartyScripts(t *testing.T) {
+	handler, err := Handler(Config{
+		RelayHost: "127.0.0.1", AllowedPorts: []string{"9009"}, StaticFiles: testSite(),
+		UmamiURL: "https://analytics.example.test", UmamiWebsiteID: "website-id",
+		GoogleAdSense: "ca-pub-test",
+	})
+	require.NoError(t, err)
+	for _, route := range []string{"/s", "/s/invalid", "/s/AwMDAwMDAwMDAwMDAwMDAw", "/s/missing-key/"} {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, httptest.NewRequest(method, route, nil))
+			require.Equal(t, http.StatusOK, recorder.Code)
+			require.Equal(t, "no-store", recorder.Header().Get("Cache-Control"))
+			require.Equal(t, "no-referrer", recorder.Header().Get("Referrer-Policy"))
+			require.NotContains(t, recorder.Body.String(), "analytics.example.test")
+			require.NotContains(t, recorder.Body.String(), "googlesyndication")
+			if method == http.MethodHead {
+				require.Empty(t, recorder.Body.String())
+			}
+		}
+	}
+	for _, route := range []string{"/", "/blog", "/blog/pake-step-by-step"} {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, route, nil))
+		require.Contains(t, recorder.Body.String(), "analytics.example.test")
+		require.Contains(t, recorder.Body.String(), "googlesyndication")
 	}
 }
 

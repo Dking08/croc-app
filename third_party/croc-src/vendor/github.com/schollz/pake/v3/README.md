@@ -1,7 +1,6 @@
 # pake
 
 [![build workflow](https://github.com/schollz/pake/actions/workflows/test.yml/badge.svg)](https://github.com/schollz/pake/actions/workflows/test.yml) 
-[![go report card](https://goreportcard.com/badge/github.com/schollz/pake)](https://goreportcard.com/report/github.com/schollz/pake)
 [![Coverage Status](https://coveralls.io/repos/github/schollz/pake/badge.svg)](https://coveralls.io/github/schollz/pake)
 [![godocs](https://godoc.org/github.com/schollz/pake?status.svg)](https://godoc.org/github.com/schollz/pake) 
 
@@ -75,6 +74,22 @@ idB := []byte("example/session-123/sender")
 A, _ := pake.InitCurveWithIdentities(weakKey, 0, "p256", idA, idB)
 B, _ := pake.InitCurveWithIdentities(weakKey, 1, "p256", idA, idB)
 ```
+
+## Ephemeral secrets
+
+For P-256, P-384, P-521, and SIEC, both roles sample a nonzero secret scalar
+uniformly below the base point's order using `crypto/rand`. The secret byte
+lengths are 32, 48, 66, and 32, respectively. P-384 and P-521 secrets previously
+used only 32 random bytes, restricting them to a 256-bit interval. Sampling from
+the full order removes that restriction without changing the public wire format
+or key derivation. Peers using the previous sampling method remain compatible.
+Entropy failures abort the exchange before a session key is generated.
+
+The Edwards25519 adapter retains its existing 32-byte input and scalar-clamping
+semantics. This change does not establish a new security claim for that adapter.
+All supported exchanges remain classical; selecting a larger elliptic curve
+does not provide post-quantum security. Applications must still perform mutual
+key confirmation.
 
 ## Hard-coded elliptic curve points
 

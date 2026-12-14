@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"time"
 )
 
@@ -75,6 +76,19 @@ func (r *Root) Lstat(name string) (fs.FileInfo, error) {
 	return r.root.Lstat(clean)
 }
 
+// Readlink reads the link itself without following its target.
+func (r *Root) Readlink(name string) (string, error) {
+	clean, err := native(name, false)
+	if err != nil {
+		return "", err
+	}
+	if err = r.RejectSymlinkPath(path.Dir(name)); err != nil {
+		return "", err
+	}
+	target, err := r.root.Readlink(clean)
+	return filepath.ToSlash(target), err
+}
+
 func (r *Root) Stat(name string) (fs.FileInfo, error) {
 	clean, err := native(name, true)
 	if err != nil {
@@ -128,19 +142,54 @@ func (r *Root) Rename(oldName, newName string) error {
 	return r.root.Rename(oldClean, newClean)
 }
 
+// PublishNew publishes a staged regular file without replacing a destination
+// that appeared after preflight. Link supplies an atomic no-replace operation;
+// both names remain scoped to the receive root.
+func (r *Root) PublishNew(staged, destination string) error {
+	oldClean, err := native(staged, false)
+	if err != nil {
+		return err
+	}
+	newClean, err := native(destination, false)
+	if err != nil {
+		return err
+	}
+	if err = r.RejectSymlinkPath(staged); err != nil {
+		return err
+	}
+	if err = r.RejectSymlinkPath(destination); err != nil {
+		return err
+	}
+	if err = r.root.Link(oldClean, newClean); err != nil {
+		return err
+	}
+	return r.root.Remove(oldClean)
+}
+
 func (r *Root) Symlink(target, name string) error {
 	cleanName, err := native(name, false)
 	if err != nil {
 		return err
 	}
-	cleanTarget, err := Normalize(target, false)
+	slashName, err := Normalize(name, false)
+	if err != nil {
+		return err
+	}
+	cleanTarget, err := NormalizeSymlinkTarget(path.Dir(slashName), target)
 	if err != nil {
 		return fmt.Errorf("unsafe symlink target: %w", err)
 	}
-	if err = r.RejectSymlinkPath(path.Dir(name)); err != nil {
+	if err = r.RejectSymlinkPath(path.Dir(slashName)); err != nil {
 		return err
 	}
-	return r.root.Symlink(filepath.FromSlash(cleanTarget), cleanName)
+	if err = r.root.Symlink(filepath.FromSlash(cleanTarget), cleanName); err != nil {
+		hint := ""
+		if runtime.GOOS == "windows" {
+			hint = "; enable Windows Developer Mode or run with symlink privileges"
+		}
+		return fmt.Errorf("create symlink %q -> %q%s: %w", name, cleanTarget, hint, err)
+	}
+	return nil
 }
 
 func (r *Root) Chtimes(name string, atime, mtime time.Time) error {

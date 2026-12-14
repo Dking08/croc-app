@@ -19,11 +19,9 @@ jobs:
       - name: Read current tracked version
         id: current
         run: |
-          if [ -f third_party/CROC_VERSION ]; then
-            echo "version=$(tr -d '[:space:]' < third_party/CROC_VERSION)" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=" >> "$GITHUB_OUTPUT"
-          fi
+          CURRENT=$(tr -d '[:space:]' < third_party/CROC_VERSION)
+          [[ "$CURRENT" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$CURRENT" >> "$GITHUB_OUTPUT"
 
       - name: Get latest croc release
         id: latest
@@ -31,18 +29,31 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           LATEST=$(gh api repos/schollz/croc/releases/latest --jq .tag_name | tr -d '[:space:]')
+          [[ "$LATEST" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "version=$LATEST" >> "$GITHUB_OUTPUT"
 
-      - name: Replace vendored croc source
+      - name: Update croc source and preserve app changes
         id: replace
         if: steps.current.outputs.version != steps.latest.outputs.version
+        env:
+          OLD_TAG: ${{ steps.current.outputs.version }}
+          NEW_TAG: ${{ steps.latest.outputs.version }}
         run: |
-          rm -rf /tmp/croc-src
-          git clone --depth 1 --branch "${{ steps.latest.outputs.version }}" \
-            https://github.com/schollz/croc.git /tmp/croc-src
-          rm -rf third_party/croc-src
-          mkdir -p third_party/croc-src
-          rsync -a --exclude='.git' /tmp/croc-src/ third_party/croc-src/
+          TEMP_DIR=$(mktemp -d)
+          trap 'rm -rf "$TEMP_DIR"' EXIT
+          UPSTREAM="$TEMP_DIR/upstream"
+          git clone --depth 1 --branch "$OLD_TAG" https://github.com/schollz/croc.git "$UPSTREAM"
+          git -C "$UPSTREAM" fetch --depth 1 origin "refs/tags/$NEW_TAG:refs/tags/$NEW_TAG"
+
+          # Capture the app's changes against its original upstream release.
+          rsync -a --delete --exclude='/.git' --exclude='/vendor/' third_party/croc-src/ "$UPSTREAM/"
+          git -C "$UPSTREAM" add -f -A
+          git -C "$UPSTREAM" diff --cached --binary > "$TEMP_DIR/croc-app.patch"
+          git -C "$UPSTREAM" reset --hard "$NEW_TAG"
+          if [ -s "$TEMP_DIR/croc-app.patch" ]; then
+            git -C "$UPSTREAM" apply --3way "$TEMP_DIR/croc-app.patch"
+          fi
+          rsync -a --delete --exclude='/.git' "$UPSTREAM/" third_party/croc-src/
 
       - name: Setup Go (from new go.mod)
         if: steps.current.outputs.version != steps.latest.outputs.version
@@ -50,15 +61,16 @@ jobs:
         with:
           go-version-file: third_party/croc-src/go.mod
 
-      - name: Tidy, vendor, and sanity-build
+      - name: Vendor and build for the host and Android ARM64
         id: vendor
         if: steps.current.outputs.version != steps.latest.outputs.version
         working-directory: third_party/croc-src
         run: |
-          go mod tidy
           go mod vendor
           python3 ../../tools/prepare-croc-vendor.py
-          go build ./...   # fail fast if upstream broke the build
+          go build -mod=vendor ./...
+          GOOS=android GOARCH=arm64 GOARM64=v8.0 CGO_ENABLED=0 \
+            go build -mod=vendor -trimpath -buildvcs=false -o "$RUNNER_TEMP/libcroc.so" .
 
       - name: Scan for F-Droid disallowed file types
         id: fdroid_scan
@@ -100,6 +112,8 @@ jobs:
       - name: Update version marker and source code references
         id: bump_version
         if: steps.current.outputs.version != steps.latest.outputs.version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           NEW_TAG="${{ steps.latest.outputs.version }}"
           NEW_VER="${NEW_TAG#v}"
@@ -107,6 +121,16 @@ jobs:
           OLD_VER="${OLD_TAG#v}"
 
           echo "Bumping croc version: $OLD_TAG ($OLD_VER) -> $NEW_TAG ($NEW_VER)"
+
+          # Only bump when GitHub publishes the digest for the exact fallback asset.
+          ASSET="croc_${NEW_TAG}_Linux-ARM64.tar.gz"
+          DIGEST=$(gh api "repos/schollz/croc/releases/tags/$NEW_TAG" \
+            --jq ".assets[] | select(.name == \"$ASSET\") | .digest")
+          if [[ ! "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::Missing or invalid SHA-256 digest for $ASSET"
+            exit 1
+          fi
+          NEW_SHA="${DIGEST#sha256:}"
 
           # 1. Update version marker
           echo "$NEW_TAG" > third_party/CROC_VERSION
@@ -119,19 +143,12 @@ jobs:
           sed -i -E "s/private const val BINARY_VERSION = \"[^\"]+\"/private const val BINARY_VERSION = \"${NEW_VER}\"/g" app/src/main/java/com/dking/crocapp/croc/CrocBinaryManager.kt
           sed -i -E '/^[[:space:]]*private const val DOWNLOAD_URL =/,/Linux-ARM64\.tar\.gz/ s|https://github\.com/schollz/croc/releases/download/v[^/]+/croc_v[^_]+_Linux-ARM64\.tar\.gz|https://github.com/schollz/croc/releases/download/v'"${NEW_VER}"'/croc_v'"${NEW_VER}"'_Linux-ARM64.tar.gz|' app/src/main/java/com/dking/crocapp/croc/CrocBinaryManager.kt
 
-          TMP_TAR=$(mktemp)
-          if curl -f -sL "https://github.com/schollz/croc/releases/download/v${NEW_VER}/croc_v${NEW_VER}_Linux-ARM64.tar.gz" -o "$TMP_TAR" && [ -s "$TMP_TAR" ]; then
-            NEW_SHA=$(sha256sum "$TMP_TAR" | awk '{print $1}')
-            if [ -n "$NEW_SHA" ] && [ "${#NEW_SHA}" -eq 64 ]; then
-              sed -i -E "/^[[:space:]]*private const val CURRENT_SHA256 =/,/\"[a-f0-9]{64}\"/ s/\"[a-f0-9]{64}\"/\"${NEW_SHA}\"/" app/src/main/java/com/dking/crocapp/croc/CrocBinaryManager.kt
-            fi
-          fi
-          rm -f "$TMP_TAR"
+          sed -i -E "/^[[:space:]]*private const val CURRENT_SHA256 =/,/\"[a-f0-9]{64}\"/ s/\"[a-f0-9]{64}\"/\"${NEW_SHA}\"/" app/src/main/java/com/dking/crocapp/croc/CrocBinaryManager.kt
 
-          # 4. Update CrocProcess.kt comments / docstrings
-          sed -i -E "s/\* croc v?[0-9.]+ global flags:/\* croc v${NEW_VER} global flags:/g" app/src/main/java/com/dking/crocapp/croc/CrocProcess.kt
-          sed -i -E "s/\* Only includes flags that actually exist in croc v?[0-9.]+\./\* Only includes flags that actually exist in croc v${NEW_VER}./g" app/src/main/java/com/dking/crocapp/croc/CrocProcess.kt
-          sed -i -E "s|// Regex patterns for the v?[0-9.]+ output format|// Regex patterns for the v${NEW_VER} output format|g" app/src/main/java/com/dking/crocapp/croc/CrocProcess.kt
+          # 4. Keep the reproducible build's Go pin in sync with the current engine.
+          GO_VERSION=$(awk '$1 == "go" {print $2; exit}' third_party/croc-src/go.mod)
+          [[ "$GO_VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          sed -i -E "s/^ENV GO_VERSION=.*/ENV GO_VERSION=$GO_VERSION/" reproducible-build/Dockerfile
 
           # 5. Update strings.xml in all locales
           find app/src/main/res -name "strings.xml" -exec sed -i -E \
@@ -159,7 +176,7 @@ jobs:
 
           STALE=""
           if [ -n "$OLD_VER" ]; then
-            STALE=$(grep -rl "$OLD_VER" \
+            STALE=$(grep -rFl "$OLD_VER" \
               --exclude-dir=third_party \
               --exclude-dir=.git \
               --exclude-dir=fastlane \
@@ -186,10 +203,20 @@ jobs:
         if: steps.current.outputs.version != steps.latest.outputs.version
         env:
           GH_TOKEN: ${{ github.token }}
+          CHANGED_FILES: ${{ steps.bump_version.outputs.changed_files }}
+          STALE_FILES: ${{ steps.stale_check.outputs.files }}
+          FLAGGED_FILES: ${{ steps.fdroid_scan.outputs.flagged }}
         run: |
           NEW_TAG="${{ steps.latest.outputs.version }}"
           OLD_TAG="${{ steps.current.outputs.version }}"
           BRANCH="bot/croc-${NEW_TAG}"
+
+          # Keep any manual fixes already on the update PR.
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --json url --jq '.[0].url // empty')
+          if [ -n "$EXISTING_PR" ]; then
+            echo "pull-request-url=$EXISTING_PR" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -198,7 +225,7 @@ jobs:
           git checkout -B "$BRANCH"
 
           # 1. Commit 1: Version string bumps across the app
-          git add app/ third_party/CROC_VERSION
+          git add app/ third_party/CROC_VERSION reproducible-build/Dockerfile
           if ! git diff --staged --quiet; then
             git commit -m "chore: bump croc version strings ${OLD_TAG} → ${NEW_TAG}"
           fi
@@ -210,18 +237,18 @@ jobs:
           fi
 
           # Push branch
-          git push -u origin "$BRANCH" --force
+          git push -u origin "$BRANCH"
 
           # Compose PR body using temporary file to safely handle newlines
           {
             echo "Auto-detected new croc release: https://github.com/schollz/croc/releases/tag/${{ steps.latest.outputs.version }}"
-            echo "- Replaced \`third_party/croc-src\` with the tagged upstream source"
-            echo "- Ran \`go mod tidy && go mod vendor\`"
-            echo "- \`go build ./...\` passed"
+            echo "- Updated \`third_party/croc-src\` and reapplied croc-app source changes"
+            echo "- Regenerated the Go vendor tree"
+            echo "- Host and Android ARM64 builds passed"
             echo ""
             echo "**Files updated with the new version string:**"
             echo '```'
-            echo "${{ steps.bump_version.outputs.changed_files }}"
+            printf '%s\n' "$CHANGED_FILES"
             echo '```'
           } > /tmp/pr_body.txt
 
@@ -230,7 +257,7 @@ jobs:
               echo ""
               echo "⚠️ **These files still contain the old version string and were NOT updated by this workflow — bump them manually:**"
               echo '```'
-              echo "${{ steps.stale_check.outputs.files }}"
+              printf '%s\n' "$STALE_FILES"
               echo '```'
             } >> /tmp/pr_body.txt
           fi
@@ -240,33 +267,24 @@ jobs:
               echo ""
               echo "⚠️ **F-Droid disallowed file types detected — review before merging:**"
               echo '```'
-              echo "${{ steps.fdroid_scan.outputs.flagged }}"
+              printf '%s\n' "$FLAGGED_FILES"
               echo '```'
             } >> /tmp/pr_body.txt
           fi
 
           PR_TITLE="Bump croc ${OLD_TAG} → ${NEW_TAG}"
 
-          # Create or update PR using GitHub CLI
-          EXISTING_PR=$(gh pr list --head "$BRANCH" --json url --jq '.[0].url // empty' 2>/dev/null || true)
-          if [ -z "$EXISTING_PR" ]; then
-            PR_URL=$(gh pr create \
-              --base master \
-              --head "$BRANCH" \
-              --title "$PR_TITLE" \
-              --body-file /tmp/pr_body.txt \
-              --label "dependencies,automated" 2>/dev/null || \
-              gh pr create \
-              --base master \
-              --head "$BRANCH" \
-              --title "$PR_TITLE" \
-              --body-file /tmp/pr_body.txt)
-          else
-            gh pr edit "$EXISTING_PR" \
-              --title "$PR_TITLE" \
-              --body-file /tmp/pr_body.txt
-            PR_URL="$EXISTING_PR"
-          fi
+          PR_URL=$(gh pr create \
+            --base master \
+            --head "$BRANCH" \
+            --title "$PR_TITLE" \
+            --body-file /tmp/pr_body.txt \
+            --label "dependencies,automated" 2>/dev/null || \
+            gh pr create \
+            --base master \
+            --head "$BRANCH" \
+            --title "$PR_TITLE" \
+            --body-file /tmp/pr_body.txt)
 
           rm -f /tmp/pr_body.txt
           echo "pull-request-url=$PR_URL" >> "$GITHUB_OUTPUT"
@@ -282,7 +300,7 @@ jobs:
             elif [ "${{ steps.current.outputs.version }}" == "${{ steps.latest.outputs.version }}" ]; then
               echo "✅ Already up to date — croc \`${{ steps.current.outputs.version }}\`. Nothing to do."
             elif [ "${{ steps.replace.outcome }}" != "success" ]; then
-              echo "❌ New version \`${{ steps.latest.outputs.version }}\` found, but cloning/replacing the source failed."
+              echo "❌ New version \`${{ steps.latest.outputs.version }}\` found, but updating the source or applying the app changes failed."
             elif [ "${{ steps.vendor.outcome }}" != "success" ]; then
               echo "❌ New version \`${{ steps.latest.outputs.version }}\` found, but \`go mod vendor\` / \`go build\` failed — upstream may have broken something. Needs a manual look."
             elif [ "${{ steps.create_pr.outcome }}" != "success" ]; then

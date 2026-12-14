@@ -16,7 +16,6 @@ import (
 	"github.com/schollz/croc/v11/internal/cli"
 	log "github.com/schollz/croc/v11/src/logger"
 	"github.com/schollz/croc/v11/src/models"
-	"github.com/schollz/croc/v11/src/publicrelay"
 	storeapi "github.com/schollz/croc/v11/src/store"
 	buildversion "github.com/schollz/croc/v11/src/version"
 	"github.com/schollz/croc/v11/src/webassets"
@@ -48,7 +47,7 @@ func newApp(ctx context.Context) *cli.App {
 	app.ArgsUsage = "[public-host[:port]]"
 	app.Flags = []cli.Flag{
 		&cli.StringFlag{Name: "bind", Value: "127.0.0.1:9014", Usage: "local HTTP bind address"},
-		&cli.StringFlag{Name: "relays", Aliases: []string{"relay"}, Value: strings.Join(publicrelay.Relays(), ","), Usage: "ordered comma-separated upstream croc relay hosts"},
+		&cli.StringFlag{Name: "relays", Aliases: []string{"relay"}, Usage: "override DNS discovery with ordered comma-separated upstream croc relay hosts"},
 		&cli.StringFlag{Name: "ports", Value: "9009,9010,9011,9012,9013,9014,9015,9016,9017", Usage: "allowed upstream relay ports"},
 		&cli.StringFlag{Name: "pass", Value: models.DEFAULT_PASSPHRASE, Usage: "password for the relay", EnvVars: []string{"CROC_PASS"}},
 		&cli.BoolFlag{Name: "debug", Usage: "enable debug logging"},
@@ -59,9 +58,10 @@ func newApp(ctx context.Context) *cli.App {
 		&cli.IntFlag{Name: "store-max-files", Value: 100, Usage: "maximum files per stored transfer"},
 		&cli.IntFlag{Name: "store-downloads", Value: 1, Usage: "maximum verified downloads per stored transfer", EnvVars: []string{"CROC_STORE_DOWNLOADS"}},
 		&cli.StringFlag{Name: "store-max-expiration", Value: "0", Usage: "maximum stored lifetime (m, h, d, or w; 0 is unlimited)", EnvVars: []string{"CROC_STORE_MAX_EXPIRATION"}},
-		&cli.IntFlag{Name: "store-create-rate", Value: 5, Usage: "stored transfers created per client IP per hour"},
-		&cli.IntFlag{Name: "store-active-uploads", Value: 2, Usage: "concurrent uploads per client IP"},
-		&cli.StringSliceFlag{Name: "store-trusted-proxy", Usage: "trusted reverse-proxy CIDR for client IP forwarding"},
+		&cli.IntFlag{Name: "store-create-rate", Value: storeapi.DefaultCreatePerHour, Usage: "stored transfers created per client IP per hour", EnvVars: []string{"CROC_STORE_CREATE_RATE"}},
+		&cli.IntFlag{Name: "store-active-uploads", Value: storeapi.DefaultActiveUploads, Usage: "concurrent uploads per client IP", EnvVars: []string{"CROC_STORE_ACTIVE_UPLOADS"}},
+		&cli.DurationFlag{Name: "store-upload-timeout", Value: storeapi.DefaultUploadTimeout, Usage: "maximum time to read each stored-transfer request body", EnvVars: []string{"CROC_STORE_UPLOAD_TIMEOUT"}},
+		&cli.StringSliceFlag{Name: "store-trusted-proxy", Usage: "trusted reverse-proxy CIDR for client IP forwarding", EnvVars: []string{"CROC_STORE_TRUSTED_PROXY"}},
 	}
 	app.HideHelp = false
 	app.HideVersion = false
@@ -95,8 +95,13 @@ func serve(ctx context.Context, c *cli.Context) error {
 	var storeService *storeapi.Service
 	storeDirectory := strings.TrimSpace(c.String("store-dir"))
 	if storeDirectory != "" {
-		if c.Int("store-downloads") < 1 {
-			return errors.New("--store-downloads must be positive")
+		for _, flag := range []string{"store-downloads", "store-create-rate", "store-active-uploads"} {
+			if c.Int(flag) < 1 {
+				return fmt.Errorf("--%s must be positive", flag)
+			}
+		}
+		if c.Duration("store-upload-timeout") <= 0 {
+			return errors.New("--store-upload-timeout must be positive")
 		}
 		maxExpiration, parseErr := storeapi.ParseExpiration(c.String("store-max-expiration"), true)
 		if parseErr != nil {
@@ -132,12 +137,15 @@ func serve(ctx context.Context, c *cli.Context) error {
 			MaxExpiration:    maxExpiration,
 			CreatePerHour:    c.Int("store-create-rate"),
 			MaxActiveUploads: c.Int("store-active-uploads"),
+			UploadTimeout:    c.Duration("store-upload-timeout"),
 			TrustedProxies:   trusted,
 		})
 		if err != nil {
 			return err
 		}
 		defer storeService.Close()
+		log.Infof("stored-transfer limits: creates_per_hour=%d active_uploads=%d upload_timeout=%s trusted_proxies=%v",
+			c.Int("store-create-rate"), c.Int("store-active-uploads"), c.Duration("store-upload-timeout"), trusted)
 	}
 
 	return webrelay.Run(ctx, webrelay.Config{
