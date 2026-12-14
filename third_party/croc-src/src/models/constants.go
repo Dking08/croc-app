@@ -57,6 +57,7 @@ func getConfigFile(requireValidPath bool) (fname string, err error) {
 }
 
 func init() {
+	initHTTPDNSFallback()
 	log.SetLevel("info")
 	log.SetOutput(os.Stderr)
 	doRemember := false
@@ -117,33 +118,11 @@ func lookup(ctx context.Context, address string) (ipaddress string, err error) {
 		log.Tracef("Using local DNS to resolve %s", address)
 		return localLookupIPContext(ctx, address)
 	}
-	type Result struct {
-		s   string
-		err error
+	ips, err := resolveHostFallback(ctx, address)
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve %s: %w", address, err)
 	}
-	result := make(chan Result, len(publicDNS))
-	for _, dns := range publicDNS {
-		go func(dns string) {
-			var r Result
-			r.s, r.err = remoteLookupIPContext(ctx, address, dns)
-			log.Tracef("Resolved %s to %s using %s", address, r.s, dns)
-			result <- r
-		}(dns)
-	}
-	for range publicDNS {
-		select {
-		case <-ctx.Done():
-			return "", ctx.Err()
-		case resolved := <-result:
-			ipaddress = resolved.s
-		}
-		log.Tracef("Resolved %s to %s", address, ipaddress)
-		if ipaddress != "" {
-			return
-		}
-	}
-	err = fmt.Errorf("failed to resolve %s: all DNS servers exhausted", address)
-	return
+	return ips[0], nil
 }
 
 // localLookupIP returns a host's IP address using the local DNS configuration.
@@ -152,7 +131,7 @@ func localLookupIP(address string) (ipaddress string, err error) {
 }
 
 func localLookupIPContext(ctx context.Context, address string) (ipaddress string, err error) {
-	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
 	r := &net.Resolver{}

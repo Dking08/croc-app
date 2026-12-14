@@ -392,7 +392,8 @@ func (s *Server) StartContext(ctx context.Context) error {
 		logf(format, args...)
 	})
 	if err != nil {
-		return fmt.Errorf("netmon.New: %w", err)
+		logf("netmon.New failed (%v); falling back to static netmon", err)
+		netMon = netmon.NewStatic()
 	}
 	sys.Set(netMon)
 
@@ -1208,6 +1209,7 @@ func (lb *locoBackend) Start() error {
 	e.SetSelfNode(nm.SelfNode)
 	lb.sys.Netstack.Get().UpdateNetstackIPs(nm)
 	mc.SetNetworkUp(true)
+	mc.ForceSetNearestDERP(derpRegion)
 	lb.logf("NetworkMap: %v", logger.AsJSON(nm))
 
 	// Install the live per-peer config sources. WireGuard peers are
@@ -1413,6 +1415,7 @@ type Client struct {
 	serverAddr netip.Addr
 
 	startMu sync.Mutex      // guards key, started, and the one-time startup work
+	upMu    sync.Mutex      // serializes the first meow handshake for Dial calls
 	key     key.NodePrivate // the effective node identity; Key or generated
 	started bool
 
@@ -1472,7 +1475,8 @@ func (c *Client) initLocked() error {
 		logf(format, args...)
 	})
 	if err != nil {
-		return fmt.Errorf("netmon.New: %w", err)
+		logf("netmon.New failed (%v); falling back to static netmon", err)
+		netMon = netmon.NewStatic()
 	}
 	sys.Set(netMon)
 
@@ -1608,9 +1612,13 @@ func (c *Client) ensureStarted(ctx context.Context) error {
 // up ensures the client is started and the server has acknowledged
 // us as a peer, performing the meow handshake on first use. Dial
 // methods call it so that a fresh Client can dial directly with no
-// setup calls. A concurrent first use may ping twice; the handshake
-// is idempotent.
+// setup calls.
 func (c *Client) up(ctx context.Context) error {
+	if c.upDone.Load() {
+		return nil
+	}
+	c.upMu.Lock()
+	defer c.upMu.Unlock()
 	if c.upDone.Load() {
 		return nil
 	}
@@ -1637,8 +1645,8 @@ func (c *Client) Ping(ctx context.Context) (PingResult, error) {
 	return res, err
 }
 
-// ping sends a single meow ping and waits for the meowed ack. The
-// client must be started.
+// ping retries until the server and client DERP connections are ready.
+// The client must be started.
 func (c *Client) ping(ctx context.Context) (PingResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -1651,20 +1659,24 @@ func (c *Client) ping(ctx context.Context) (PingResult, error) {
 	derpRegion := c.lb.derpRegionID()
 	pkt := EncodeMeowPing(c.lb.pub, mc.DiscoPublicKey())
 
-	sent, err := mc.SendDERPPacketTo(dstNode, derpRegion, pkt)
-	if err != nil {
-		return zero, fmt.Errorf("sending meow: %w", err)
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		sent, err := mc.SendDERPPacketTo(dstNode, derpRegion, pkt)
+		if err != nil {
+			c.lb.logf("tailcat: sending meow failed: %v", err)
+		} else if !sent {
+			c.lb.logf("tailcat: meow not queued")
+		}
+		select {
+		case <-c.meowWait:
+			return PingResult{time.Since(t0)}, nil
+		case <-ticker.C:
+		case <-ctx.Done():
+			return zero, ctx.Err()
+		}
 	}
-	if !sent {
-		return zero, fmt.Errorf("meow not sent")
-	}
-
-	select {
-	case <-c.meowWait:
-		return PingResult{time.Since(t0)}, nil
-	case <-ctx.Done():
-		return zero, ctx.Err()
-	}
+	return zero, ctx.Err()
 }
 
 // DiscoPing sends a disco ping to the server and reports how the pong

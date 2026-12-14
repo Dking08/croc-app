@@ -242,6 +242,10 @@ class CrocBinaryManager(private val context: Context) {
         extraEnv.forEach { (key, value) ->
             processBuilder.environment()[key] = value
         }
+        if (engine == CrocEngine.CURRENT) {
+            // The app manages the engine version and consumes CLI output as transfer data.
+            processBuilder.environment()["CROC_NO_UPDATE_CHECK"] = "1"
+        }
 
         return try {
             processBuilder.start()

@@ -26,7 +26,7 @@ import kotlin.coroutines.coroutineContext
 /**
  * Executes croc CLI commands and parses output for transfer progress.
  *
- * croc v11.7.2 global flags:
+ * Current croc engine global flags:
  *   --yes, --relay, --pass, --curve, --overwrite,
  *   --no-compress, --local, --throttleUpload, --internal-dns,
  *   --classic, --multicast, --ip, --relay6, --out, --quiet
@@ -43,6 +43,7 @@ class CrocProcess(
         private const val TAG = "CrocProcess"
         internal const val MAX_SECURE_CHANNEL_RETRIES = 2
         internal const val INITIAL_BACKOFF_MS = 1000L
+        internal val progressLineRegex = Regex("""^\s*(?:(\d+)/(\d+)\s+)?(.+?)\s+(\d+)%\s*\|.*?\|\s*\((.+?)\)\s*(?:(\d+)/(\d+))?""")
 
         internal fun isCouldNotSecureChannel(result: ProcessResult): Boolean {
             if (result.exitCode == 0) return false
@@ -157,7 +158,6 @@ class CrocProcess(
 
     /**
      * Build common global flags from preferences.
-     * Only includes flags that actually exist in croc v11.7.2.2 and v10.6.0.
      */
     private fun buildGlobalFlags(prefs: UserPreferencesRepository.CrocPreferences): List<String> {
         // When a proxy is configured (SOCKS5 or HTTP CONNECT), do not pre-resolve the relay
@@ -819,11 +819,9 @@ class CrocProcess(
         var nextIsBrowserLink = false
         var nextIsCliToken = false
 
-        // Regex patterns for the latest (v11.5.2) and legacy (v10.6.0) output formats
+        // Output patterns shared by the current and legacy engines.
         // Matches: "Sending (->1.2.3.4:9009)", "Receiving (<-1.2.3.4:9009)", or "Sending (10.0.0.1->1.2.3.4)"
         val peerIpRegex = Regex("""(?:->|<-)([0-9a-fA-F:.]+)""")
-        // Matches progress lines: "filename... 42% |...| (size) N/M" or "Uploading file.txt... 42% |...| (size)"
-        val progressLineRegex = Regex("""^\s*(.+?)\s+(\d+)%\s*\|.*?\|\s*\((.+?)\)\s*(?:(\d+)/(\d+))?""")
         // Matches size: "(42/100 kB)", "(450 kB / 1.0 MB, 1.2 MB/s)", or "(23/23 B)"
         val sizeInProgressRegex = Regex("""(\d+(?:\.\d+)?)\s*([a-zA-Z]+)?\s*/\s*(\d+(?:\.\d+)?)\s*([a-zA-Z]+)""")
         // Matches old format: Sending 'filename' (100 kB)
@@ -888,7 +886,7 @@ class CrocProcess(
                 if (l.contains("Sending") || l.contains("Receiving")) {
                     peerIpRegex.find(l)?.let { match ->
                         val rawIp = match.groupValues[1]
-                        peerIp = if (rawIp.contains(":") && !rawIp.contains("::")) rawIp.substringBefore(":") else rawIp
+                        peerIp = if ('.' in rawIp && rawIp.count { it == ':' } == 1) rawIp.substringBefore(":") else rawIp
                     }
                     // If this is a text transfer, start capturing text after the Receiving line
                     if (isTextTransfer && l.contains("Receiving")) {
@@ -940,18 +938,18 @@ class CrocProcess(
                     continue
                 }
 
-                // Progress line: "filename... 42% |████   | (42/100 kB, 1.2 MB/s) 1/3" or "Uploading file.txt... 45% |...|"
+                // Bundled progress starts with N/M and reports bytes for the whole transfer.
                 val progressMatch = progressLineRegex.find(l)
                 if (progressMatch != null) {
-                    val match = progressMatch
-                    val rawName = match.groupValues[1].trim()
+                    val (bundleFile, bundleCount, name, percentText, sizeSection, file, count) =
+                        progressMatch.destructured
+                    val rawName = name.trim()
                     if (rawName.startsWith("Hashing", ignoreCase = true)) {
                         continue
                     }
-                    val percent = match.groupValues[2].toIntOrNull() ?: 0
-                    val sizeSection = match.groupValues[3]
-                    val currentFileNum = match.groupValues[4].toIntOrNull()
-                    val totalFileNum = match.groupValues[5].toIntOrNull()
+                    val percent = percentText.toIntOrNull() ?: 0
+                    val currentFileNum = bundleFile.toIntOrNull() ?: file.toIntOrNull()
+                    val totalFileNum = bundleCount.toIntOrNull() ?: count.toIntOrNull()
 
                     var cleanedName = rawName
                     if (cleanedName.startsWith("Uploading ", ignoreCase = true)) {
@@ -978,13 +976,29 @@ class CrocProcess(
                         }
                     }
 
+                    if (bundleCount.isNotEmpty()) {
+                        val transferredBytes = sizeInProgressRegex.find(sizeSection)?.let { size ->
+                            val (transferred, transferredUnit, total, unit) = size.destructured
+                            totalBytes = parseSize(total.toDouble(), unit, unitBase = 1000L).coerceAtLeast(1)
+                            parseSize(transferred.toDouble(), transferredUnit.ifEmpty { unit }, unitBase = 1000L)
+                        } ?: totalBytes * percent / 100
+                        totalFilesFromProgress = totalFileNum?.coerceAtLeast(1) ?: 1
+                        _state.value = CrocTransferState.Transferring(
+                            fileName = currentFileName,
+                            currentFile = (currentFileNum ?: 1).coerceIn(1, totalFilesFromProgress),
+                            totalFiles = totalFilesFromProgress,
+                            currentFilePercent = percent,
+                            bytesTransferred = transferredBytes.coerceAtMost(totalBytes),
+                            totalBytes = totalBytes,
+                            peerIp = peerIp
+                        )
+                        continue
+                    }
+
                     // Parse per-file size from "(current/total unit)" or "(currentUnit / totalUnit)"
                     sizeInProgressRegex.find(sizeSection)?.let { sizeMatch ->
-                        val curNum = sizeMatch.groupValues[1].toDoubleOrNull() ?: 0.0
-                        val curUnitGroup = sizeMatch.groupValues[2]
                         val totalNum = sizeMatch.groupValues[3].toDoubleOrNull() ?: 0.0
                         val totalUnit = sizeMatch.groupValues[4]
-                        val curUnit = if (curUnitGroup.isNotBlank()) curUnitGroup else totalUnit
 
                         val fileTotalBytes = parseSize(totalNum, totalUnit)
                         fileSizeMap[currentFileName] = fileTotalBytes
@@ -1223,12 +1237,13 @@ class CrocProcess(
         }
     }
 
-    private fun parseSize(num: Double, unit: String): Long {
+    private fun parseSize(num: Double, unit: String, unitBase: Long = 1024L): Long {
         return when (unit.lowercase()) {
             "b" -> num.toLong()
-            "kb" -> (num * 1024).toLong()
-            "mb" -> (num * 1024 * 1024).toLong()
-            "gb" -> (num * 1024 * 1024 * 1024).toLong()
+            "kb" -> (num * unitBase).toLong()
+            "mb" -> (num * unitBase * unitBase).toLong()
+            "gb" -> (num * unitBase * unitBase * unitBase).toLong()
+            "tb" -> (num * unitBase * unitBase * unitBase * unitBase).toLong()
             else -> num.toLong()
         }
     }

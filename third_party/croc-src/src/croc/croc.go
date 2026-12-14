@@ -413,7 +413,7 @@ const (
 	implicitTailcatReadyFeature = "implicit-tailcat-ready-v1"
 	selectedTransportUnset      = 0
 	selectedTransportRelay      = 2
-	localProbeResponseTimeout   = 500 * time.Millisecond
+	localProbeResponseTimeout   = 2500 * time.Millisecond
 	localProbeReadTimeout       = 5 * time.Second
 	// Keep in sync with web/src/protocol/types.ts maxTextTransferBytes.
 	maxTextTransferBytes = 1 << 20
