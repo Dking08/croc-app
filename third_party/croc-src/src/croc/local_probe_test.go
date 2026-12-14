@@ -51,12 +51,37 @@ func TestSenderDoesNotSendLateProbeReplyToLegacyReceiver(t *testing.T) {
 	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
 }
 
+func TestLocalProbeRecognizesV10ReplyWithoutVersion(t *testing.T) {
+	receiver := &Client{
+		Options:        Options{Curve: "p256", RoomName: "room"},
+		pakePassphrase: "legacy-probe-test",
+	}
+	sendConn, receiveConn := net.Pipe()
+	t.Cleanup(func() { sendConn.Close(); receiveConn.Close() })
+	sender := comm.New(sendConn)
+	next := make(chan error, 1)
+	go func() {
+		if _, err := sender.Receive(); err != nil {
+			next <- err
+			return
+		}
+		next <- sender.Send([]byte(`{"Kind":"pake2","Bytes":"AA=="}`))
+	}()
+
+	_, err := receiver.requestLocalIPs(comm.New(receiveConn), receiveControlFrame)
+	var mismatch incompatiblePakeVersionError
+	require.ErrorAs(t, err, &mismatch)
+	require.Zero(t, mismatch.got)
+	require.NoError(t, <-next)
+}
+
 // A probe reply must be consumed before the connection switches from local
 // discovery to compressed transfer messages, even if the discovery budget has
 // expired. Cover both replies and reads that stall inside a framed message.
 func TestReceiveFallsBackToRelayAfterDelayedLocalProbe(t *testing.T) {
 	for _, test := range []struct {
 		name       string
+		decline    bool
 		delayIPs   bool
 		frameBytes int
 	}{
@@ -64,10 +89,11 @@ func TestReceiveFallsBackToRelayAfterDelayedLocalProbe(t *testing.T) {
 		{name: "partial-header", frameBytes: 4},
 		{name: "partial-body", frameBytes: 16},
 		{name: "ip-response", delayIPs: true},
+		{name: "legacy-no-local", decline: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			relay := startTestRelay(t, 1)
-			address, delayed := startDelayedLocalProbeProxy(t, relay.address, test.delayIPs, test.frameBytes)
+			address, handled := startLocalProbeProxy(t, relay.address, test.decline, test.delayIPs, test.frameBytes)
 			receiveDir := t.TempDir()
 			t.Chdir(receiveDir)
 			payload := []byte("a delayed local discovery reply must not enter the transfer decoder\n")
@@ -95,9 +121,9 @@ func TestReceiveFallsBackToRelayAfterDelayedLocalProbe(t *testing.T) {
 			go func() { results <- receiver.Receive() }()
 			waitForTransferResults(t, results, 2, 10*time.Second, sender, receiver)
 			select {
-			case <-delayed:
+			case <-handled:
 			default:
-				t.Fatal("transfer did not exercise a delayed local-probe reply")
+				t.Fatal("transfer did not exercise the modified local-probe reply")
 			}
 			received, err := os.ReadFile(filepath.Join(receiveDir, "probe.txt"))
 			require.NoError(t, err)
@@ -106,14 +132,14 @@ func TestReceiveFallsBackToRelayAfterDelayedLocalProbe(t *testing.T) {
 	}
 }
 
-// Delay only the selected local-probe reply. Relay authentication, keepalives,
+// Delay or replace only the selected local-probe reply. Relay authentication, keepalives,
 // and the subsequent transfer frames pass through unchanged.
-func startDelayedLocalProbeProxy(t *testing.T, relayAddress string, delayIPs bool, frameBytes int) (string, <-chan struct{}) {
+func startLocalProbeProxy(t *testing.T, relayAddress string, decline, delayIPs bool, frameBytes int) (string, <-chan struct{}) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
-	delayed := make(chan struct{}, 1)
+	handled := make(chan struct{}, 1)
 	var workers sync.WaitGroup
 	workers.Go(func() {
 		for {
@@ -150,6 +176,12 @@ func startDelayedLocalProbeProxy(t *testing.T, relayAddress string, delayIPs boo
 					_ = json.Unmarshal(data, &probe)
 					pakeReply := probe.Kind == "pake2"
 					shouldDelay := !didDelay && ((pakeReply && !delayIPs) || (waitingForIPs && !bytes.Equal(data, []byte{1})))
+					if shouldDelay && decline {
+						didDelay = true
+						shouldDelay = false
+						data = []byte(`{"Kind":"no-local"}`)
+						handled <- struct{}{}
+					}
 					if pakeReply && delayIPs {
 						waitingForIPs = true
 					}
@@ -169,7 +201,7 @@ func startDelayedLocalProbeProxy(t *testing.T, relayAddress string, delayIPs boo
 							timer.Stop()
 							return
 						}
-						delayed <- struct{}{}
+						handled <- struct{}{}
 						frame = frame[frameBytes:]
 					}
 					if _, err := client.Write(frame); err != nil {
@@ -193,5 +225,5 @@ func startDelayedLocalProbeProxy(t *testing.T, relayAddress string, delayIPs boo
 			t.Error("local-probe proxy did not stop")
 		}
 	})
-	return listener.Addr().String(), delayed
+	return listener.Addr().String(), handled
 }
