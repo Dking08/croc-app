@@ -3,6 +3,7 @@ package croc
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/schollz/croc/v11/src/comm"
 	log "github.com/schollz/croc/v11/src/logger"
@@ -27,10 +28,11 @@ func (c *Client) requestLocalIPs(conn *comm.Comm, readFrame func(*comm.Comm) ([]
 	}
 	initiator := A.Bytes()
 	dataMessage := SimpleMessage{
-		Bytes:   initiator,
-		Kind:    "pake1",
-		Version: pakekey.ProtocolVersion,
-		Curve:   c.Options.Curve,
+		Bytes:      initiator,
+		Kind:       "pake1",
+		Version:    pakekey.ProtocolVersion,
+		Curve:      c.Options.Curve,
+		ProbeDrain: true,
 	}
 	data, _ = json.Marshal(dataMessage)
 	if err = conn.Send(data); err != nil {
@@ -100,4 +102,22 @@ func (c *Client) requestLocalIPs(conn *comm.Comm, readFrame func(*comm.Comm) ([]
 		log.Debugf("ips unmarshal error: %v", err)
 	}
 	return
+}
+
+// Older receivers abandon this probe after 500 ms and start the transfer
+// handshake immediately. If that handshake arrives, suppress the probe reply
+// so the receiver never feeds a late JSON frame to its transfer decoder.
+func deferLocalProbeReply(conn *comm.Comm, payload []byte) func() {
+	done := make(chan struct{})
+	timer := time.AfterFunc(900*time.Millisecond, func() {
+		defer close(done)
+		if err := conn.Send(payload); err != nil {
+			conn.Close()
+		}
+	})
+	return func() {
+		if !timer.Stop() {
+			<-done
+		}
+	}
 }

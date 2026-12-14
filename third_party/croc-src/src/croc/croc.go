@@ -202,11 +202,12 @@ func ResolveTransportMode(value string) (effective TransportMode, downgraded boo
 }
 
 type SimpleMessage struct {
-	Bytes   []byte
-	Bytes2  []byte
-	Kind    string
-	Version int
-	Curve   string
+	Bytes      []byte
+	Bytes2     []byte
+	Kind       string
+	Version    int
+	Curve      string
+	ProbeDrain bool `json:",omitempty"`
 }
 
 // Client holds the state of the croc transfer
@@ -1638,6 +1639,12 @@ func (c *Client) transferOverLocalRelay(errchan chan<- error) {
 
 func (c *Client) senderWaitForHandshake(conn *comm.Comm) error {
 	var kB []byte
+	var stopProbeReply func()
+	defer func() {
+		if stopProbeReply != nil {
+			stopProbeReply()
+		}
+	}()
 	for {
 		if err := c.ctxErr(); err != nil {
 			return err
@@ -1693,6 +1700,10 @@ func (c *Client) senderWaitForHandshake(conn *comm.Comm) error {
 			}
 		} else if dataMessage.Kind == "pake1" {
 			log.Trace("got pake1")
+			if stopProbeReply != nil {
+				stopProbeReply()
+				stopProbeReply = nil
+			}
 			if dataMessage.Version != pakekey.ProtocolVersion {
 				return incompatiblePakeVersionError{got: dataMessage.Version}
 			}
@@ -1737,8 +1748,12 @@ func (c *Client) senderWaitForHandshake(conn *comm.Comm) error {
 					dataMessage.Kind = "pake2"
 					dataMessage.Version = pakekey.ProtocolVersion
 					data, _ = json.Marshal(dataMessage)
-					if pakeError = conn.Send(data); pakeError != nil {
-						return pakeError
+					if dataMessage.ProbeDrain {
+						if pakeError = conn.Send(data); pakeError != nil {
+							return pakeError
+						}
+					} else {
+						stopProbeReply = deferLocalProbeReply(conn, data)
 					}
 				}
 			}

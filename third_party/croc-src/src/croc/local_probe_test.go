@@ -14,8 +14,42 @@ import (
 	"time"
 
 	"github.com/schollz/croc/v11/src/comm"
+	"github.com/schollz/croc/v11/src/pakekey"
 	"github.com/stretchr/testify/require"
 )
+
+func TestSenderDoesNotSendLateProbeReplyToLegacyReceiver(t *testing.T) {
+	sendConn, receiveConn := net.Pipe()
+	t.Cleanup(func() { sendConn.Close(); receiveConn.Close() })
+	sender := &Client{
+		Options:        Options{IsSender: true, RoomName: "room"},
+		pakePassphrase: "legacy-probe-test",
+		stop:           newStop(t.Context()),
+	}
+	peer := comm.New(receiveConn)
+	done := make(chan error, 1)
+	go func() { done <- sender.senderWaitForHandshake(comm.New(sendConn)) }()
+
+	pake, err := pakekey.Init([]byte(sender.pakePassphrase), 0, "p256", pakekey.PurposeLocalProbe, sender.Options.RoomName)
+	require.NoError(t, err)
+	probe, err := json.Marshal(SimpleMessage{
+		Kind: "pake1", Version: pakekey.ProtocolVersion, Curve: "p256", Bytes: pake.Bytes(),
+	})
+	require.NoError(t, err)
+	require.NoError(t, peer.Send(probe))
+	_, err = peer.ReceiveWithDeadline(time.Now().Add(500 * time.Millisecond))
+	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
+	require.NoError(t, peer.Send(handshakeRequest))
+
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("sender did not finish the legacy handshake")
+	}
+	_, err = peer.ReceiveWithDeadline(time.Now().Add(950 * time.Millisecond))
+	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
+}
 
 // A probe reply must be consumed before the connection switches from local
 // discovery to compressed transfer messages, even if the discovery budget has

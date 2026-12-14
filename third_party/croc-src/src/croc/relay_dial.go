@@ -44,11 +44,17 @@ func (c *Client) connectReceiverPublicRelayControl(ctx context.Context, addresse
 		return c.connectRelayControlContext(ctx, addresses...)
 	}
 	var failures []error
-	for _, address := range c.Options.RelayCandidates {
+	for i, address := range c.Options.RelayCandidates {
 		if err := ctx.Err(); err != nil {
 			return relayControlResult{}, err
 		}
-		attemptCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		budget := 3 * time.Second
+		if i == 0 {
+			// Give the code-selected relay time for relay authentication and
+			// the peer's authenticated probe on high-latency connections.
+			budget = 6 * time.Second
+		}
+		attemptCtx, cancel := context.WithTimeout(ctx, budget)
 		route, err := c.connectRelayControlContext(attemptCtx, address)
 		if err == nil {
 			stopClose := context.AfterFunc(attemptCtx, route.connection.Close)
