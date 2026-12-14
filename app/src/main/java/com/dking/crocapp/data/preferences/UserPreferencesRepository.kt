@@ -1,6 +1,7 @@
 package com.dking.crocapp.data.preferences
 
 import android.content.Context
+import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -12,14 +13,20 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "croc_settings")
+val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "croc_settings",
+    produceMigrations = { listOf(UserPreferencesRepository.AutoRelayMigration) }
+)
 
 class UserPreferencesRepository(private val context: Context) {
 
     companion object {
+        internal const val LEGACY_DEFAULT_RELAY = "croc.schollz.com:9009"
+        private val AUTO_RELAY_MIGRATED = booleanPreferencesKey("auto_relay_migrated")
         val RELAY_ADDRESS = stringPreferencesKey("relay_address")
         val RELAY_PASSWORD = stringPreferencesKey("relay_password")
         val PAKE_CURVE = stringPreferencesKey("pake_curve")
+        val VERIFY_TRANSFER_WORDS = booleanPreferencesKey("verify_transfer_words")
         val FORCE_LOCAL = booleanPreferencesKey("force_local")
         val DISABLE_COMPRESSION = booleanPreferencesKey("disable_compression")
         val UPLOAD_THROTTLE = stringPreferencesKey("upload_throttle")
@@ -49,10 +56,24 @@ class UserPreferencesRepository(private val context: Context) {
         val TRANSFER_TRANSPORT = stringPreferencesKey("transfer_transport")
     }
 
+    internal object AutoRelayMigration : DataMigration<Preferences> {
+        override suspend fun shouldMigrate(currentData: Preferences) =
+            currentData[AUTO_RELAY_MIGRATED] != true
+
+        override suspend fun migrate(currentData: Preferences): Preferences =
+            currentData.toMutablePreferences().apply {
+                if (this[RELAY_ADDRESS]?.trim() == LEGACY_DEFAULT_RELAY) remove(RELAY_ADDRESS)
+                this[AUTO_RELAY_MIGRATED] = true
+            }.toPreferences()
+
+        override suspend fun cleanUp() = Unit
+    }
+
     data class CrocPreferences(
-        val relayAddress: String = "croc.schollz.com:9009",
+        val relayAddress: String = "",
         val relayPassword: String = "pass123",
-        val pakeCurve: String = "p256",
+        val pakeCurve: String = "auto",
+        val verifyTransferWords: Boolean = false,
         val forceLocal: Boolean = false,
         val disableCompression: Boolean = false,
         val uploadThrottle: String = "",
@@ -90,7 +111,7 @@ class UserPreferencesRepository(private val context: Context) {
 
         /** True if any advanced/power-user setting has been changed from default */
         val hasCustomAdvancedSettings: Boolean
-            get() = relayAddress != "croc.schollz.com:9009" ||
+            get() = relayAddress.isNotBlank() ||
                     relayPassword != "pass123" ||
                     relay6Address.isNotBlank() ||
                     socks5Proxy.isNotBlank() ||
@@ -99,7 +120,8 @@ class UserPreferencesRepository(private val context: Context) {
                     forceLocal ||
                     useInternalDns ||
                     multicastAddress != "239.255.255.250" ||
-                    pakeCurve != "p256" ||
+                    (pakeCurve.isNotBlank() && pakeCurve != "auto") ||
+                    verifyTransferWords ||
                     hashAlgorithm != "xxhash" ||
                     !disableMultiplexing ||
                     transferPorts != "4" ||
@@ -121,9 +143,10 @@ class UserPreferencesRepository(private val context: Context) {
             .orEmpty()
 
         CrocPreferences(
-            relayAddress = prefs[RELAY_ADDRESS] ?: "croc.schollz.com:9009",
+            relayAddress = prefs[RELAY_ADDRESS].orEmpty(),
             relayPassword = prefs[RELAY_PASSWORD] ?: "pass123",
-            pakeCurve = prefs[PAKE_CURVE] ?: "p256",
+            pakeCurve = prefs[PAKE_CURVE] ?: "auto",
+            verifyTransferWords = prefs[VERIFY_TRANSFER_WORDS] ?: false,
             forceLocal = prefs[FORCE_LOCAL] ?: false,
             disableCompression = prefs[DISABLE_COMPRESSION] ?: false,
             uploadThrottle = prefs[UPLOAD_THROTTLE] ?: "",
@@ -164,6 +187,10 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun updatePakeCurve(value: String) {
         context.dataStore.edit { it[PAKE_CURVE] = value }
+    }
+
+    suspend fun updateVerifyTransferWords(value: Boolean) {
+        context.dataStore.edit { it[VERIFY_TRANSFER_WORDS] = value }
     }
 
     suspend fun updateForceLocal(value: Boolean) {
@@ -327,7 +354,7 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun resetAdvancedSettings() {
         context.dataStore.edit { prefs ->
-            prefs[RELAY_ADDRESS] = "croc.schollz.com:9009"
+            prefs.remove(RELAY_ADDRESS)
             prefs[RELAY_PASSWORD] = "pass123"
             prefs.remove(RELAY6_ADDRESS)
             prefs.remove(SOCKS5_PROXY)
@@ -336,7 +363,8 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[FORCE_LOCAL] = false
             prefs[USE_INTERNAL_DNS] = false
             prefs[MULTICAST_ADDRESS] = "239.255.255.250"
-            prefs[PAKE_CURVE] = "p256"
+            prefs.remove(PAKE_CURVE)
+            prefs.remove(VERIFY_TRANSFER_WORDS)
             prefs[HASH_ALGORITHM] = "xxhash"
             prefs[DISABLE_MULTIPLEXING] = true
             prefs[TRANSFER_PORTS] = "4"

@@ -157,6 +157,9 @@ class Croc115ProgressParsingTest {
     fun testTransportPreferences_customAdvancedSettingsCheck() {
         val defaultPrefs = CrocPreferences()
         assertFalse(defaultPrefs.hasCustomAdvancedSettings)
+        assertEquals("auto", defaultPrefs.pakeCurve)
+        assertTrue(CrocPreferences(pakeCurve = "p256").hasCustomAdvancedSettings)
+        assertTrue(CrocPreferences(verifyTransferWords = true).hasCustomAdvancedSettings)
         assertEquals("auto", defaultPrefs.transferTransport)
 
         val derpPrefs = CrocPreferences(transferTransport = "derp")
@@ -164,6 +167,17 @@ class Croc115ProgressParsingTest {
 
         val relayPrefs = CrocPreferences(transferTransport = "relay")
         assertTrue(relayPrefs.hasCustomAdvancedSettings)
+    }
+
+    @Test
+    fun testVerificationWords_acceptsOnlyTheCliPrompt() {
+        val prompt = CrocProcess.verificationWords
+        assertEquals(
+            "whiskey exhibit",
+            prompt.matchEntire("Verification words: whiskey exhibit")?.groupValues?.get(1)
+        )
+        assertFalse(prompt.matches("Receiving 'Verification words: whiskey exhibit'"))
+        assertFalse(prompt.matches("Verification words: whiskey exhibit 100%"))
     }
 
     @Test

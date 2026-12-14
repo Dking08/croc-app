@@ -47,6 +47,11 @@ class ReceiveViewModel(application: Application) : AndroidViewModel(application)
     private val prefsRepo = UserPreferencesRepository(application)
     private val binaryManager = CrocBinaryManager(application)
     private val crocProcess = CrocProcess(application, binaryManager, prefsRepo)
+    val verificationPrompt = crocProcess.verificationPrompt
+
+    fun answerVerification(prompt: CrocProcess.VerificationPrompt, matches: Boolean) {
+        viewModelScope.launch { crocProcess.answerVerification(prompt, matches) }
+    }
     private var currentOutputDir: File? = null
 
     private val _uiState = MutableStateFlow(ReceiveUiState())

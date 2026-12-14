@@ -12,6 +12,9 @@ import (
 // the existing public DNS servers. A proxy dialer always carries DNS over TCP
 // through the proxy, preserving remote DNS without a local directory lookup.
 func LookupTXT(ctx context.Context, name string, dial func(context.Context, string) (net.Conn, error)) ([]string, error) {
+	if dial == nil && hasNetworkDNS() {
+		return lookupWithFallback(ctx, name, (*net.Resolver).LookupTXT)
+	}
 	if dial == nil && !INTERNAL_DNS {
 		return net.DefaultResolver.LookupTXT(ctx, name)
 	}

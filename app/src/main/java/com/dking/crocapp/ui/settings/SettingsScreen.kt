@@ -606,7 +606,7 @@ fun SettingsScreen(
                             label = stringResource(R.string.settings_relay_address_label),
                             value = prefs.relayAddress,
                             onValueChange = { viewModel.updateRelayAddress(it) },
-                            placeholder = "croc.schollz.com:9009"
+                            placeholder = stringResource(R.string.settings_relay_automatic)
                         )
                         HorizontalDivider(
                             modifier = Modifier.padding(vertical = 4.dp),
@@ -714,11 +714,22 @@ fun SettingsScreen(
 
                     // Encryption
                     SettingsSection(icon = Icons.Rounded.Security, title = stringResource(R.string.settings_encryption)) {
+                        val autoPakeLabel = stringResource(R.string.settings_pake_auto)
                         DropdownSetting(
                             label = stringResource(R.string.settings_pake_curve_label),
-                            value = prefs.pakeCurve,
-                            options = listOf("p256", "p384", "p521", "siec", "ed25519"),
+                            value = prefs.pakeCurve.ifBlank { "auto" },
+                            options = listOf("auto", "p256", "p384", "p521", "siec", "ed25519"),
+                            displayTransform = {
+                                if (it == "auto") autoPakeLabel else it
+                            },
                             onValueChange = { viewModel.updatePakeCurve(it) }
+                        )
+                        SwitchSetting(
+                            icon = Icons.Rounded.Security,
+                            label = stringResource(R.string.settings_verify_transfer_words),
+                            description = stringResource(R.string.settings_verify_transfer_words_desc),
+                            checked = prefs.verifyTransferWords,
+                            onCheckedChange = { viewModel.updateVerifyTransferWords(it) }
                         )
                     }
 

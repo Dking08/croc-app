@@ -87,10 +87,10 @@ func init() {
 	log.Trace("Using internal DNS: ", INTERNAL_DNS)
 }
 
-// ResolveRelayAddress applies the optional built-in DNS resolver to a direct
-// connection. Proxy connections must keep the hostname for proxy-side DNS.
+// ResolveRelayAddress uses the built-in resolver when requested or when
+// Android supplied the active network's DNS servers.
 func ResolveRelayAddress(ctx context.Context, address string) (string, error) {
-	if !INTERNAL_DNS {
+	if !INTERNAL_DNS && !hasNetworkDNS() {
 		return address, nil
 	}
 	host, port, err := net.SplitHostPort(address)
@@ -114,7 +114,7 @@ func lookup(ctx context.Context, address string) (ipaddress string, err error) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if !INTERNAL_DNS {
+	if !INTERNAL_DNS && !hasNetworkDNS() {
 		log.Tracef("Using local DNS to resolve %s", address)
 		return localLookupIPContext(ctx, address)
 	}

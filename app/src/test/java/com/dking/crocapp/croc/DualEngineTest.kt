@@ -1,12 +1,60 @@
 package com.dking.crocapp.croc
 
+import androidx.datastore.preferences.core.preferencesOf
+import com.dking.crocapp.data.preferences.UserPreferencesRepository
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.MessageDigest
+import java.math.BigInteger
 
 class DualEngineTest {
+    @Test
+    fun migrationClearsTheOldDefaultOnceAndPreservesCustomRelays() = runBlocking {
+        val migration = UserPreferencesRepository.AutoRelayMigration
+        val key = UserPreferencesRepository.RELAY_ADDRESS
+        val old = preferencesOf(key to UserPreferencesRepository.LEGACY_DEFAULT_RELAY)
+        val custom = preferencesOf(key to "relay.example:9009")
+        val migrated = migration.migrate(old)
+        assertNull(migrated[key])
+        assertFalse(migration.shouldMigrate(migrated))
+        assertEquals("relay.example:9009", migration.migrate(custom)[key])
+    }
+
+    @Test
+    fun defaultReceiverUsesRelayDiscoveryAndLegacyReceiverKeepsItsRelay() {
+        assertEquals(emptyList<String>(), CrocProcess.relayFlags("", "", CrocEngine.CURRENT))
+        assertEquals(
+            listOf("--relay", "croc.schollz.com:9009"),
+            CrocProcess.relayFlags("", "", CrocEngine.LEGACY)
+        )
+    }
+
+    @Test
+    fun defaultSendUsesTheSameFourRelayMappingAsCroc1153() {
+        val code = "8975-coffee-hawk-river"
+        val hash = MessageDigest.getInstance("SHA-256").digest(code.toByteArray(Charsets.UTF_8))
+        val olderRelay = BigInteger(1, hash).mod(BigInteger.valueOf(4)).toInt() + 1
+        assertEquals(
+            listOf("--relay", "$olderRelay.getcroc.com:9009"),
+            CrocProcess.relayFlags("", "", CrocEngine.CURRENT, code)
+        )
+        assertEquals(
+            listOf("--relay6", "[2001:db8::1]:9009"),
+            CrocProcess.relayFlags("", "[2001:db8::1]:9009", CrocEngine.CURRENT, code)
+        )
+    }
+
+    @Test
+    fun currentSenderOffersLanUnlessAProxyIsConfigured() {
+        assertFalse(CrocProcess.disableLocalSend(false, false, CrocEngine.CURRENT))
+        assertTrue(CrocProcess.disableLocalSend(false, true, CrocEngine.CURRENT))
+        assertTrue(CrocProcess.disableLocalSend(false, false, CrocEngine.LEGACY))
+        assertFalse(CrocProcess.disableLocalSend(true, false, CrocEngine.LEGACY))
+    }
 
     @Test
     fun crocEngineEnum_containsCurrentAndLegacy() {

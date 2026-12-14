@@ -73,6 +73,11 @@ class SendViewModel(application: Application) : AndroidViewModel(application) {
     private val prefsRepo = UserPreferencesRepository(application)
     private val binaryManager = CrocBinaryManager(application)
     private val crocProcess = CrocProcess(application, binaryManager, prefsRepo)
+    val verificationPrompt = crocProcess.verificationPrompt
+
+    fun answerVerification(prompt: CrocProcess.VerificationPrompt, matches: Boolean) {
+        viewModelScope.launch { crocProcess.answerVerification(prompt, matches) }
+    }
 
     private val _uiState = MutableStateFlow(SendUiState())
     val uiState: StateFlow<SendUiState> = _uiState.asStateFlow()

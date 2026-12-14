@@ -3,6 +3,7 @@ package com.dking.crocapp.croc
 import android.content.Context
 import android.net.ConnectivityManager
 import android.util.Log
+import com.dking.crocapp.R
 import com.dking.crocapp.data.preferences.UserPreferencesRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -20,6 +21,7 @@ import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.URI
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 
@@ -43,6 +45,33 @@ class CrocProcess(
         private const val TAG = "CrocProcess"
         internal const val MAX_SECURE_CHANNEL_RETRIES = 2
         internal const val INITIAL_BACKOFF_MS = 1000L
+        internal fun relayFlags(
+            relayAddress: String,
+            relay6Address: String,
+            engine: CrocEngine,
+            publicSendCode: String? = null
+        ): List<String> = buildList {
+            val relay6 = relay6Address.trim()
+            val relay = relayAddress.trim().ifEmpty {
+                when {
+                    relay6.isNotEmpty() -> ""
+                    engine == CrocEngine.LEGACY -> UserPreferencesRepository.LEGACY_DEFAULT_RELAY
+                    publicSendCode != null -> {
+                        // Match the frozen four-relay code mapping used by croc 11.5.3.
+                        val digest = MessageDigest.getInstance("SHA-256").digest(publicSendCode.toByteArray(Charsets.UTF_8))
+                        val index = digest.last().toInt() and 3
+                        "${index + 1}.getcroc.com:9009"
+                    }
+                    else -> ""
+                }
+            }
+            if (relay.isNotEmpty()) addAll(listOf("--relay", relay))
+            if (relay6.isNotEmpty()) addAll(listOf("--relay6", relay6))
+        }
+
+        internal fun disableLocalSend(forceLocal: Boolean, hasProxy: Boolean, engine: CrocEngine): Boolean =
+            !forceLocal && (hasProxy || engine == CrocEngine.LEGACY)
+        internal val verificationWords = Regex("""^Verification words: ([a-z]+ [a-z]+)$""")
         internal val progressLineRegex = Regex("""^\s*(?:(\d+)/(\d+)\s+)?(.+?)\s+(\d+)%\s*\|.*?\|\s*\((.+?)\)\s*(?:(\d+)/(\d+))?""")
 
         internal fun isCouldNotSecureChannel(result: ProcessResult): Boolean {
@@ -108,6 +137,23 @@ class CrocProcess(
 
     private val _state = MutableStateFlow<CrocTransferState>(CrocTransferState.Idle)
     val state: StateFlow<CrocTransferState> = _state.asStateFlow()
+    class VerificationPrompt internal constructor(val words: String, internal val process: Process)
+
+    private val _verificationPrompt = MutableStateFlow<VerificationPrompt?>(null)
+    val verificationPrompt = _verificationPrompt.asStateFlow()
+
+    suspend fun answerVerification(prompt: VerificationPrompt, matches: Boolean) {
+        withContext(Dispatchers.IO) {
+            if (!_verificationPrompt.compareAndSet(prompt, null)) return@withContext
+            try {
+                val input = prompt.process.outputStream
+                input.write(if (matches) "y\n".toByteArray() else "n\n".toByteArray())
+                input.flush()
+            } catch (e: java.io.IOException) {
+                Log.w(TAG, "The verification prompt has expired", e)
+            }
+        }
+    }
 
     private var currentProcess: Process? = null
 
@@ -159,28 +205,19 @@ class CrocProcess(
     /**
      * Build common global flags from preferences.
      */
-    private fun buildGlobalFlags(prefs: UserPreferencesRepository.CrocPreferences): List<String> {
-        // When a proxy is configured (SOCKS5 or HTTP CONNECT), do not pre-resolve the relay
-        // address to an IP literal. Remote DNS resolution must happen on the proxy to prevent
-        // local DNS leaks and allow proxy-side routing.
-        val hasProxy = prefs.socks5Proxy.isNotBlank() || prefs.httpProxy.isNotBlank()
-        val relayAddress = if (hasProxy) prefs.relayAddress else resolveRelayAddress(prefs.relayAddress)
-
+    private fun buildGlobalFlags(
+        prefs: UserPreferencesRepository.CrocPreferences,
+        engine: CrocEngine,
+        sendCode: String
+    ): List<String> {
         return buildList {
             if (prefs.useInternalDns) add("--internal-dns")
-
-            if (relayAddress.isNotBlank()) {
-                add("--relay"); add(relayAddress)
-            }
-            if (prefs.relay6Address.isNotBlank()) {
-                add("--relay6"); add(prefs.relay6Address)
-            } else {
-                add("--relay6"); add("")
-            }
+            val publicSendCode = sendCode.takeUnless { prefs.forceLocal || prefs.senderIp.isNotBlank() }
+            addAll(relayFlags(prefs, engine, publicSendCode))
             if (prefs.relayPassword.isNotBlank()) {
                 add("--pass"); add(prefs.relayPassword)
             }
-            if (prefs.pakeCurve.isNotBlank()) {
+            if (prefs.pakeCurve.isNotBlank() && prefs.pakeCurve != "auto") {
                 add("--curve"); add(prefs.pakeCurve)
             }
             if (prefs.forceLocal) add("--local")
@@ -191,16 +228,46 @@ class CrocProcess(
             if (prefs.multicastAddress.isNotBlank() && prefs.multicastAddress != "239.255.255.250") {
                 add("--multicast"); add(prefs.multicastAddress)
             }
-            if (prefs.socks5Proxy.isNotBlank()) {
-                add("--socks5"); add(prefs.socks5Proxy)
-            }
-            if (prefs.httpProxy.isNotBlank()) {
-                add("--connect"); add(prefs.httpProxy)
-            }
             if (prefs.senderIp.isNotBlank()) {
                 add("--ip"); add(prefs.senderIp)
             }
         }
+    }
+
+    private fun relayFlags(
+        prefs: UserPreferencesRepository.CrocPreferences,
+        engine: CrocEngine,
+        publicSendCode: String? = null
+    ): List<String> {
+        val flags = relayFlags(prefs.relayAddress, prefs.relay6Address, engine, publicSendCode)
+        // croc v10 still relies on Android to resolve its relay when running without a proxy.
+        if (engine == CrocEngine.LEGACY && !hasProxy(prefs) && flags.firstOrNull() == "--relay") {
+            return flags.toMutableList().apply { this[1] = resolveRelayAddress(this[1]) }
+        }
+        return flags
+    }
+
+    private fun hasProxy(prefs: UserPreferencesRepository.CrocPreferences) =
+        prefs.socks5Proxy.isNotBlank() || prefs.httpProxy.isNotBlank()
+
+    private fun MutableList<String>.addProxyFlags(prefs: UserPreferencesRepository.CrocPreferences) {
+        if (prefs.socks5Proxy.isNotBlank()) {
+            add("--socks5"); add(prefs.socks5Proxy)
+        }
+        if (prefs.httpProxy.isNotBlank()) {
+            add("--connect"); add(prefs.httpProxy)
+        }
+    }
+
+    private fun MutableList<String>.requireVerificationIfEnabled(
+        prefs: UserPreferencesRepository.CrocPreferences,
+        engine: CrocEngine
+    ) {
+        if (!prefs.verifyTransferWords) return
+        check(engine == CrocEngine.CURRENT) {
+            context.getString(R.string.transfer_verify_words_requires_current)
+        }
+        add("--confirm")
     }
 
     private fun getSystemDnsServers(): List<String> {
@@ -260,13 +327,15 @@ class CrocProcess(
                 _state.value = CrocTransferState.Preparing
                 val prefs = prefsRepository.preferencesFlow.first()
                 val binaryPath = binaryManager.getBinaryPath(engine)
+                val sendCode = code?.trim()?.takeIf { it.isNotEmpty() } ?: CodePhraseGenerator.generate()
 
                 val command = mutableListOf(binaryPath, "--yes").apply {
-                    addAll(buildGlobalFlags(prefs))
+                    requireVerificationIfEnabled(prefs, engine)
+                    addAll(buildGlobalFlags(prefs, engine, sendCode))
                     add("--ignore-stdin")
                     add("send")
-                    // Only disable local relay if not forcing LAN mode
-                    if (!prefs.forceLocal) {
+                    addProxyFlags(prefs)
+                    if (disableLocalSend(prefs.forceLocal, hasProxy(prefs), engine)) {
                         add("--no-local")
                     }
                     if (engine == CrocEngine.CURRENT && !prefs.forceLocal && prefs.transferTransport.isNotBlank() && prefs.transferTransport != "auto") {
@@ -293,11 +362,11 @@ class CrocProcess(
                 executeWithDnsFallback(
                     baseCommand = command,
                     workDir = workDir,
-                    waitingState = CrocTransferState.WaitingForPeer(code ?: "generating..."),
-                    extraEnv = secretEnv(code),
+                    waitingState = CrocTransferState.WaitingForPeer(sendCode),
+                    extraEnv = secretEnv(sendCode),
                     prefs = prefs,
                     opName = "Send",
-                    code = code,
+                    code = sendCode,
                     engine = engine,
                     initialFileNames = filePaths.map { File(it).name }
                 )
@@ -314,12 +383,15 @@ class CrocProcess(
                 _state.value = CrocTransferState.Preparing
                 val prefs = prefsRepository.preferencesFlow.first()
                 val binaryPath = binaryManager.getBinaryPath(engine)
+                val sendCode = code?.trim()?.takeIf { it.isNotEmpty() } ?: CodePhraseGenerator.generate()
 
                 val command = mutableListOf(binaryPath, "--yes").apply {
-                    addAll(buildGlobalFlags(prefs))
+                    requireVerificationIfEnabled(prefs, engine)
+                    addAll(buildGlobalFlags(prefs, engine, sendCode))
                     add("--ignore-stdin")
                     add("send")
-                    if (!prefs.forceLocal) {
+                    addProxyFlags(prefs)
+                    if (disableLocalSend(prefs.forceLocal, hasProxy(prefs), engine)) {
                         add("--no-local")
                     }
                     if (engine == CrocEngine.CURRENT && !prefs.forceLocal && prefs.transferTransport.isNotBlank() && prefs.transferTransport != "auto") {
@@ -339,11 +411,11 @@ class CrocProcess(
                 executeWithDnsFallback(
                     baseCommand = command,
                     workDir = homeDir,
-                    waitingState = CrocTransferState.WaitingForPeer(code ?: "generating..."),
-                    extraEnv = secretEnv(code),
+                    waitingState = CrocTransferState.WaitingForPeer(sendCode),
+                    extraEnv = secretEnv(sendCode),
                     prefs = prefs,
                     opName = "SendText",
-                    code = code,
+                    code = sendCode,
                     engine = engine,
                     initialFileNames = listOf("text")
                 )
@@ -367,27 +439,14 @@ class CrocProcess(
                 val conflictFlag = if (prefs.receiveConflictStrategy == "rename") "--rename" else "--overwrite"
                 val command = mutableListOf(binaryPath, "--yes", "--ignore-stdin", conflictFlag).apply {
                     if (prefs.useInternalDns) add("--internal-dns")
-                    if (prefs.socks5Proxy.isNotBlank()) {
-                        add("--socks5"); add(prefs.socks5Proxy)
-                    }
-                    if (prefs.httpProxy.isNotBlank()) {
-                        add("--connect"); add(prefs.httpProxy)
-                    }
+                    addProxyFlags(prefs)
                     if (!isStore) {
-                        if (prefs.relayAddress.isNotBlank()) {
-                            val hasProxy = prefs.socks5Proxy.isNotBlank() || prefs.httpProxy.isNotBlank()
-                            val relay = if (hasProxy) prefs.relayAddress else resolveRelayAddress(prefs.relayAddress)
-                            add("--relay"); add(relay)
-                        }
-                        if (prefs.relay6Address.isNotBlank()) {
-                            add("--relay6"); add(prefs.relay6Address)
-                        } else {
-                            add("--relay6"); add("")
-                        }
+                        requireVerificationIfEnabled(prefs, effectiveEngine)
+                        addAll(relayFlags(prefs, effectiveEngine))
                         if (prefs.relayPassword.isNotBlank()) {
                             add("--pass"); add(prefs.relayPassword)
                         }
-                        if (prefs.pakeCurve.isNotBlank()) {
+                        if (prefs.pakeCurve.isNotBlank() && prefs.pakeCurve != "auto") {
                             add("--curve"); add(prefs.pakeCurve)
                         }
                         if (prefs.forceLocal) add("--local")
@@ -453,13 +512,8 @@ class CrocProcess(
 
                 val command = mutableListOf(binaryPath, "--yes", "--ignore-stdin").apply {
                     if (prefs.useInternalDns) add("--internal-dns")
-                    if (prefs.socks5Proxy.isNotBlank()) {
-                        add("--socks5"); add(prefs.socks5Proxy)
-                    }
-                    if (prefs.httpProxy.isNotBlank()) {
-                        add("--connect"); add(prefs.httpProxy)
-                    }
                     add("store")
+                    addProxyFlags(prefs)
                     if (expiration.isNotBlank()) {
                         add("--expiration"); add(expiration)
                     }
@@ -537,6 +591,7 @@ class CrocProcess(
     }
 
     fun cancel() {
+        _verificationPrompt.value = null
         currentProcess?.let { try { it.destroyForcibly() } catch (_: Exception) {} }
         currentProcess = null
         _state.value = CrocTransferState.Cancelled
@@ -581,6 +636,10 @@ class CrocProcess(
             }
 
             if (result.isLegacyFallback) {
+                if ("--confirm" in currentCommand) {
+                    _state.value = CrocTransferState.Error(context.getString(R.string.transfer_verify_words_requires_current))
+                    return
+                }
                 val effectiveRoom = if (!effectiveCode.isNullOrBlank()) effectiveCode else result.announcedCode.ifBlank { "" }
                 _state.value = CrocTransferState.LegacyFallbackAvailable(
                     room = effectiveRoom,
@@ -600,6 +659,10 @@ class CrocProcess(
                 }
 
                 if (result.isLegacyFallback) {
+                    if ("--confirm" in currentCommand) {
+                        _state.value = CrocTransferState.Error(context.getString(R.string.transfer_verify_words_requires_current))
+                        return
+                    }
                     val effectiveRoom = if (!effectiveCode.isNullOrBlank()) effectiveCode else result.announcedCode.ifBlank { "" }
                     _state.value = CrocTransferState.LegacyFallbackAvailable(
                         room = effectiveRoom,
@@ -718,7 +781,7 @@ class CrocProcess(
             engine = engine
         )
         _state.value = waitingState
-        return parseOutput(currentProcess!!, initialFileNames)
+        return parseOutput(currentProcess!!, initialFileNames, engine)
     }
 
     private fun redactCommandForLog(command: List<String>): String {
@@ -797,7 +860,7 @@ class CrocProcess(
         }
     }
 
-    private suspend fun parseOutput(process: Process, initialFileNames: List<String> = emptyList()): ProcessResult {
+    private suspend fun parseOutput(process: Process, initialFileNames: List<String>, engine: CrocEngine): ProcessResult {
         val reader = BufferedReader(InputStreamReader(process.inputStream))
         val fileNames = initialFileNames.toMutableList()
         var totalBytes = 0L
@@ -835,6 +898,15 @@ class CrocProcess(
             var line: String?
             while (reader.readLine().also { line = it } != null && coroutineContext.isActive) {
                 val l = line ?: continue
+                if (engine == CrocEngine.CURRENT && !capturingText) {
+                    val words = verificationWords.matchEntire(l)?.groupValues?.get(1)
+                    if (words != null) {
+                        if (currentProcess === process && _state.value is CrocTransferState.WaitingForPeer) {
+                            _verificationPrompt.value = VerificationPrompt(words, process)
+                        }
+                        continue
+                    }
+                }
                 Log.d(TAG, "croc> $l")
                 outputTail.addLast(l)
                 if (outputTail.size > 50) outputTail.removeFirst()
@@ -1234,6 +1306,9 @@ class CrocProcess(
                 isLegacyFallback = effectiveLegacyFallback,
                 announcedCode = announcedCode
             )
+        } finally {
+            val prompt = _verificationPrompt.value
+            if (prompt?.process === process) _verificationPrompt.compareAndSet(prompt, null)
         }
     }
 

@@ -13,6 +13,14 @@ import (
 // Android supplies the active network's resolvers through CROC_DNS because
 // pure-Go subprocesses cannot rely on /etc/resolv.conf there.
 func resolveHostFallback(ctx context.Context, host string) ([]string, error) {
+	return lookupWithFallback(ctx, host, (*net.Resolver).LookupHost)
+}
+
+func hasNetworkDNS() bool {
+	return strings.TrimSpace(os.Getenv("CROC_DNS")) != ""
+}
+
+func lookupWithFallback(ctx context.Context, name string, lookup func(*net.Resolver, context.Context, string) ([]string, error)) ([]string, error) {
 	var servers []string
 	for server := range strings.SplitSeq(os.Getenv("CROC_DNS"), ",") {
 		server = strings.TrimSpace(server)
@@ -39,7 +47,7 @@ func resolveHostFallback(ctx context.Context, host string) ([]string, error) {
 			},
 		}
 		lookupCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		addresses, err := resolver.LookupHost(lookupCtx, host)
+		addresses, err := lookup(resolver, lookupCtx, name)
 		cancel()
 		if err == nil {
 			return addresses, nil
