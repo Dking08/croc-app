@@ -57,6 +57,24 @@ class DualEngineTest {
     }
 
     @Test
+    fun legacyDnsFailureTriggersASingleInternalDnsRetry() {
+        val failure = CrocProcess.ProcessResult(
+            exitCode = 1,
+            fileNames = emptyList(),
+            totalBytes = 0,
+            outputTail = listOf("found no addresses to connect")
+        )
+        val command = listOf("croc-legacy", "--yes", "send")
+        val legacy = CrocEngine.LEGACY
+
+        assertTrue(CrocProcess.shouldRetryWithInternalDns(failure, legacy, false, command))
+        assertFalse(CrocProcess.shouldRetryWithInternalDns(failure, legacy, true, command))
+        assertFalse(CrocProcess.shouldRetryWithInternalDns(failure, legacy, false, command + "--internal-dns"))
+        assertFalse(CrocProcess.shouldRetryWithInternalDns(failure.copy(exitCode = 0), legacy, false, command))
+        assertFalse(CrocProcess.shouldRetryWithInternalDns(failure, CrocEngine.CURRENT, false, command))
+    }
+
+    @Test
     fun crocEngineEnum_containsCurrentAndLegacy() {
         val engines = CrocEngine.values().map { it.name }
         assertTrue(engines.contains("CURRENT"))

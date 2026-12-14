@@ -80,6 +80,23 @@ class CrocProcess(
             return "could not secure channel" in fullOutput
         }
 
+        internal fun shouldRetryWithInternalDns(
+            result: ProcessResult,
+            engine: CrocEngine,
+            useInternalDns: Boolean,
+            command: List<String>
+        ): Boolean {
+            if (result.exitCode == 0 || useInternalDns || command.contains("--internal-dns")) return false
+
+            return result.outputTail.any {
+                val line = it.lowercase()
+                ("lookup" in line && "[::1]:53" in line) ||
+                    "no such host" in line ||
+                    "server misbehaving" in line ||
+                    (engine == CrocEngine.LEGACY && "found no addresses" in line)
+            }
+        }
+
         internal fun hasCliUsageExit(outputTail: List<String>): Boolean {
             return outputTail.any {
                 val line = it.lowercase()
@@ -648,7 +665,7 @@ class CrocProcess(
                 return
             }
 
-            if (shouldRetryWithInternalDns(result, prefs, currentCommand)) {
+            if (shouldRetryWithInternalDns(result, engine, prefs.useInternalDns, currentCommand)) {
                 addInternalDnsFlag(currentCommand)
                 Log.w(TAG, "$opName ($engine) retry with --internal-dns: ${redactCommandForLog(currentCommand)}")
                 result = runCommand(currentCommand, workDir, currentWaitingState, currentEnv, engine, initialFileNames)
@@ -795,23 +812,6 @@ class CrocProcess(
             i++
         }
         return redacted.joinToString(" ")
-    }
-
-    private fun shouldRetryWithInternalDns(
-        result: ProcessResult,
-        prefs: UserPreferencesRepository.CrocPreferences,
-        command: List<String>
-    ): Boolean {
-        if (result.exitCode == 0) return false
-        if (prefs.useInternalDns) return false
-        if (command.contains("--internal-dns")) return false
-
-        return result.outputTail.any {
-            val line = it.lowercase()
-            ("lookup" in line && "[::1]:53" in line) ||
-                    "no such host" in line ||
-                    "server misbehaving" in line
-        }
     }
 
     private fun addInternalDnsFlag(command: MutableList<String>) {
