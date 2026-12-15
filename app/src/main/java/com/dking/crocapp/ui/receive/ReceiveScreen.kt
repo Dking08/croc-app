@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -76,6 +77,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -314,7 +316,20 @@ fun ReceiveScreen(
                         placeholder = { Text(stringResource(R.string.receive_code_placeholder)) },
                         shape = MaterialTheme.shapes.large,
                         visualTransformation = if (hideCodePhrase) PasswordVisualTransformation() else VisualTransformation.None,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.None,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                if (canReceive && !isTransferActive) {
+                                    if (isTransferFinished) {
+                                        viewModel.dismissTransferResult()
+                                    }
+                                    viewModel.startReceive()
+                                }
+                            }
+                        ),
                         trailingIcon = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(
@@ -467,7 +482,9 @@ fun ReceiveScreen(
                                                     putExtra(android.content.Intent.EXTRA_TEXT, savedCode)
                                                     putExtra(android.content.Intent.EXTRA_SUBJECT, "croc code")
                                                 }
-                                                context.startActivity(android.content.Intent.createChooser(shareIntent, "Share code"))
+                                                runCatching {
+                                                    context.startActivity(android.content.Intent.createChooser(shareIntent, "Share code"))
+                                                }
                                             }
                                         )
                                     }

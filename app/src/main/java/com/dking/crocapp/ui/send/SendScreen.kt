@@ -842,7 +842,9 @@ fun SendScreen(
                                                     putExtra(Intent.EXTRA_TEXT, savedCode)
                                                     putExtra(Intent.EXTRA_SUBJECT, "croc code")
                                                 }
-                                                context.startActivity(Intent.createChooser(shareIntent, "Share code"))
+                                                runCatching {
+                                                    context.startActivity(Intent.createChooser(shareIntent, "Share code"))
+                                                }
                                             },
                                             onShareQr = {
                                                 shareQrCode(
@@ -1794,7 +1796,9 @@ private fun StoreCompletedCard(
                                         putExtra(Intent.EXTRA_TEXT, activeContent)
                                         type = "text/plain"
                                     }
-                                    context.startActivity(Intent.createChooser(sendIntent, "Share"))
+                                    runCatching {
+                                        context.startActivity(Intent.createChooser(sendIntent, "Share"))
+                                    }
                                 },
                                 modifier = Modifier.size(32.dp)
                             ) {

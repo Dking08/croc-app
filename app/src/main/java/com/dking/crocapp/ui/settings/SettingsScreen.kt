@@ -1265,7 +1265,6 @@ private fun DropdownSetting(
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
             modifier = Modifier
                 .fillMaxWidth()
-                .tvFocusOutline(shape = MaterialTheme.shapes.large, focusedScale = 1.01f)
                 .menuAnchor(MenuAnchorType.PrimaryNotEditable),
             shape = MaterialTheme.shapes.large
         )

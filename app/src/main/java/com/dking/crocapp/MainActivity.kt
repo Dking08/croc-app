@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
@@ -478,7 +477,7 @@ fun CrocApp(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier
                         .fillMaxHeight()
-                        .padding(start = 16.dp, top = 20.dp, bottom = 20.dp)
+                        .padding(start = 12.dp, top = 8.dp, bottom = 8.dp)
                 ) {
                     val railColors = NavigationRailItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -506,7 +505,7 @@ fun CrocApp(
                                 )
                             },
                             colors = railColors,
-                            modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.04f)
+                            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large, focusedScale = 1.04f)
                         )
                     }
 
@@ -514,7 +513,11 @@ fun CrocApp(
 
                     NavigationRailItem(
                         selected = false,
-                        onClick = { navController.navigate(CrocDestination.History.route) },
+                        onClick = {
+                            navController.navigate(CrocDestination.History.route) {
+                                launchSingleTop = true
+                            }
+                        },
                         icon = {
                             Icon(
                                 imageVector = Icons.Outlined.History,
@@ -528,11 +531,15 @@ fun CrocApp(
                             )
                         },
                         colors = railColors,
-                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.04f)
+                        modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large, focusedScale = 1.04f)
                     )
                     NavigationRailItem(
                         selected = false,
-                        onClick = { navController.navigate(CrocDestination.Guide.route) },
+                        onClick = {
+                            navController.navigate(CrocDestination.Guide.route) {
+                                launchSingleTop = true
+                            }
+                        },
                         icon = {
                             Icon(
                                 imageVector = Icons.Outlined.Info,
@@ -541,16 +548,20 @@ fun CrocApp(
                         },
                         label = {
                             Text(
-                                text = stringResource(R.string.guide_badge_beginner),
+                                text = stringResource(R.string.nav_guide),
                                 style = MaterialTheme.typography.labelMedium
                             )
                         },
                         colors = railColors,
-                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.04f)
+                        modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large, focusedScale = 1.04f)
                     )
                     NavigationRailItem(
                         selected = false,
-                        onClick = { navController.navigate(CrocDestination.Settings.route) },
+                        onClick = {
+                            navController.navigate(CrocDestination.Settings.route) {
+                                launchSingleTop = true
+                            }
+                        },
                         icon = {
                             Icon(
                                 imageVector = Icons.Outlined.Settings,
@@ -564,7 +575,7 @@ fun CrocApp(
                             )
                         },
                         colors = railColors,
-                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.04f)
+                        modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large, focusedScale = 1.04f)
                     )
                 }
             }
