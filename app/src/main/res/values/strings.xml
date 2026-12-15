@@ -543,4 +543,8 @@
     <string name="receive_input_code_dialog_title">Enter Secret Code</string>
     <string name="receive_input_code_dialog_desc">Enter the secret code phrase from the sender to start receiving.</string>
     <string name="receive_input_code_save_default">Save as default code phrase</string>
+    <string name="picker_unavailable_toast">No file picker is available on this device</string>
+    <string name="camera_unavailable_toast">No camera is available on this device</string>
+    <string name="quick_saved_codes">Saved codes</string>
+    <string name="quick_tv_hint">Use the D-pad to pick Send or Receive, or open Saved codes</string>
 </resources>

@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dking.crocapp.ui.components.CrocVerificationDialog
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.FocusRequester
@@ -94,6 +95,9 @@ import com.dking.crocapp.ui.components.EngineBadge
 import com.dking.crocapp.ui.components.TransferProgressCard
 import com.dking.crocapp.ui.components.formatBytes
 import com.dking.crocapp.ui.components.progressBorder
+import com.dking.crocapp.ui.util.rememberHasCamera
+import com.dking.crocapp.ui.util.safeLaunchPicker
+import com.dking.crocapp.ui.util.tvFocusOutline
 
 private const val MAX_VISIBLE_FILES = 6
 
@@ -108,6 +112,7 @@ fun ReceiveScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     CrocVerificationDialog(viewModel.verificationPrompt, viewModel::answerVerification)
     val context = LocalContext.current
+    val hasCamera = rememberHasCamera()
     val clipboardManager = LocalClipboardManager.current
     var hideCodePhrase by remember { mutableStateOf(true) }
     var showAllFiles by remember { mutableStateOf(false) }
@@ -173,10 +178,16 @@ fun ReceiveScreen(
                     )
                 },
                 actions = {
-                    IconButton(onClick = onNavigateToHistory) {
+                    IconButton(
+                        onClick = onNavigateToHistory,
+                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                    ) {
                         Icon(Icons.Outlined.History, contentDescription = stringResource(R.string.nav_history))
                     }
-                    IconButton(onClick = onNavigateToSettings) {
+                    IconButton(
+                        onClick = onNavigateToSettings,
+                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                    ) {
                         Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.nav_settings))
                     }
                 },
@@ -215,7 +226,8 @@ fun ReceiveScreen(
                     elevation = FloatingActionButtonDefaults.elevation(
                         defaultElevation = 3.dp
                     ),
-                    expanded = canReceive || isLegacyFallback
+                    expanded = canReceive || isLegacyFallback,
+                    modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large)
                 )
             }
         }
@@ -305,16 +317,22 @@ fun ReceiveScreen(
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
                         trailingIcon = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { hideCodePhrase = !hideCodePhrase }) {
+                                IconButton(
+                                    onClick = { hideCodePhrase = !hideCodePhrase },
+                                    modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                                ) {
                                     Icon(
                                         imageVector = if (hideCodePhrase) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
                                         contentDescription = if (hideCodePhrase) stringResource(R.string.receive_show_code) else stringResource(R.string.receive_hide_code)
                                     )
                                 }
-                                IconButton(onClick = {
-                                    val clip = clipboardManager.getText()?.text ?: ""
-                                    viewModel.updateCodePhrase(clip)
-                                }) {
+                                IconButton(
+                                    onClick = {
+                                        val clip = clipboardManager.getText()?.text ?: ""
+                                        viewModel.updateCodePhrase(clip)
+                                    },
+                                    modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                                ) {
                                     Icon(Icons.Rounded.ContentPaste, contentDescription = stringResource(R.string.receive_paste))
                                 }
                             }
@@ -327,21 +345,25 @@ fun ReceiveScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                         maxLines = 2
                     ) {
-                        AssistChip(
-                            onClick = onOpenScanner,
-                            enabled = !isTransferActive,
-                            label = { Text(stringResource(R.string.action_scan_qr)) },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                            }
-                        )
+                        if (hasCamera) {
+                            AssistChip(
+                                onClick = onOpenScanner,
+                                enabled = !isTransferActive,
+                                label = { Text(stringResource(R.string.action_scan_qr)) },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                                },
+                                modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
+                            )
+                        }
                         AssistChip(
                             onClick = { viewModel.saveCurrentCode() },
                             enabled = !isTransferActive && uiState.codePhrase.isNotBlank(),
                             label = { Text(stringResource(R.string.action_save)) },
                             leadingIcon = {
                                 Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                            }
+                            },
+                            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
                         )
                         AssistChip(
                             onClick = { viewModel.resetTransfer() },
@@ -349,7 +371,8 @@ fun ReceiveScreen(
                             label = { Text(stringResource(R.string.action_clear)) },
                             leadingIcon = {
                                 Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                            }
+                            },
+                            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
                         )
                     }
 
@@ -387,7 +410,9 @@ fun ReceiveScreen(
                         if (uiState.sessionOverrideUri != null) {
                             IconButton(
                                 onClick = { viewModel.clearSessionOverrideLocation() },
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
                             ) {
                                 Icon(
                                     Icons.Rounded.RestartAlt,
@@ -397,10 +422,16 @@ fun ReceiveScreen(
                             }
                         }
                         OutlinedButton(
-                            onClick = { folderPickerLauncher.launch(null) },
+                            onClick = {
+                                safeLaunchPicker(context) {
+                                    folderPickerLauncher.launch(null)
+                                }
+                            },
                             enabled = !isTransferActive,
                             shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier.height(32.dp),
+                            modifier = Modifier
+                                .height(32.dp)
+                                .tvFocusOutline(shape = MaterialTheme.shapes.medium),
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp)
                         ) {
                             Text(
@@ -465,7 +496,9 @@ fun ReceiveScreen(
                     if (isTransferFinished) {
                         OutlinedButton(
                             onClick = { viewModel.dismissTransferResult() },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .tvFocusOutline(shape = MaterialTheme.shapes.large),
                             shape = MaterialTheme.shapes.large
                         ) {
                             Text(stringResource(R.string.action_dismiss))
@@ -524,7 +557,8 @@ fun ReceiveScreen(
                                         if (showAllFiles) "Show less"
                                         else "+$remaining more file${if (remaining > 1) "s" else ""}"
                                     )
-                                }
+                                },
+                                modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
                             )
                         }
                     }
@@ -577,7 +611,9 @@ fun ReceiveScreen(
                                                 context.startActivity(intent)
                                             } catch (_: Exception) {}
                                         },
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
                                     ) {
                                         Icon(
                                             Icons.Rounded.FolderOpen,
@@ -592,7 +628,9 @@ fun ReceiveScreen(
                                             androidx.compose.ui.text.AnnotatedString(receivedText)
                                         )
                                     },
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
                                 ) {
                                     Icon(
                                         Icons.Rounded.ContentPaste,
@@ -663,7 +701,12 @@ private fun ReceivedFileRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        IconButton(onClick = onOpen, modifier = Modifier.size(32.dp)) {
+        IconButton(
+            onClick = onOpen,
+            modifier = Modifier
+                .size(32.dp)
+                .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+        ) {
             Icon(
                 Icons.Rounded.FolderOpen,
                 contentDescription = "Open",
@@ -671,7 +714,12 @@ private fun ReceivedFileRow(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        IconButton(onClick = onShare, modifier = Modifier.size(32.dp)) {
+        IconButton(
+            onClick = onShare,
+            modifier = Modifier
+                .size(32.dp)
+                .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+        ) {
             Icon(
                 Icons.Rounded.Share,
                 contentDescription = "Share",
@@ -694,22 +742,28 @@ private fun SavedCodeChipWithActions(
     var showMenu by remember { mutableStateOf(false) }
 
     Box {
-        AssistChip(
-            onClick = onUse,
-            enabled = enabled,
-            label = {
-                Text(
-                    code,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+        androidx.compose.material3.Surface(
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (enabled) 0.5f else 0.2f)),
+            modifier = Modifier
+                .tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.04f)
+                .clip(MaterialTheme.shapes.small)
+                .combinedClickable(
+                    enabled = enabled,
+                    onClick = onUse,
+                    onLongClick = { showMenu = true }
                 )
-            },
-            modifier = Modifier.combinedClickable(
-                enabled = enabled,
-                onClick = onUse,
-                onLongClick = { showMenu = true }
+        ) {
+            Text(
+                text = code,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
             )
-        )
+        }
 
         androidx.compose.material3.DropdownMenu(
             expanded = showMenu,

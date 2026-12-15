@@ -1,0 +1,120 @@
+package com.dking.crocapp.ui.util
+
+import android.app.UiModeManager
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.widget.Toast
+import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.border
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.dking.crocapp.R
+
+/**
+ * Returns true when running on an Android TV / Leanback device without a primary touchscreen.
+ */
+fun isTvDevice(context: Context): Boolean {
+    val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+    if (uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION) {
+        return true
+    }
+    val packageManager = context.packageManager
+    return packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) &&
+        !packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+}
+
+/**
+ * Returns true when the device reports at least one camera hardware feature.
+ */
+fun hasCameraHardware(context: Context): Boolean {
+    return context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+}
+
+@Composable
+fun rememberIsTvDevice(): Boolean {
+    val context = LocalContext.current
+    return remember(context) { isTvDevice(context) }
+}
+
+@Composable
+fun rememberHasCamera(): Boolean {
+    val context = LocalContext.current
+    return remember(context) { hasCameraHardware(context) }
+}
+
+/**
+ * Launches a system file/folder picker safely, showing a toast instead of crashing if the device
+ * (such as some Android TV ROMs) does not ship a DocumentsUI handler.
+ */
+inline fun safeLaunchPicker(
+    context: Context,
+    @StringRes fallbackMessageRes: Int = R.string.picker_unavailable_toast,
+    launchBlock: () -> Unit
+) {
+    try {
+        launchBlock()
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, fallbackMessageRes, Toast.LENGTH_LONG).show()
+    } catch (_: SecurityException) {
+        Toast.makeText(context, fallbackMessageRes, Toast.LENGTH_LONG).show()
+    }
+}
+
+/**
+ * Draws a high-contrast focus ring and subtle scale when an element has D-pad or keyboard focus.
+ * In pure touch mode on phones, the ring stays hidden so touch interactions remain unchanged.
+ */
+fun Modifier.tvFocusOutline(
+    shape: Shape? = null,
+    borderWidth: Dp = 3.dp,
+    focusedScale: Float = 1.03f,
+    focusColor: Color? = null
+): Modifier = composed {
+    val isTv = rememberIsTvDevice()
+    val inputModeManager = LocalInputModeManager.current
+    var isFocused by remember { mutableStateOf(false) }
+
+    val showFocus = isFocused && (isTv || inputModeManager.inputMode == InputMode.Keyboard)
+    val resolvedShape = shape ?: MaterialTheme.shapes.large
+    val resolvedColor = focusColor ?: MaterialTheme.colorScheme.primary
+
+    val scale by animateFloatAsState(
+        targetValue = if (showFocus) focusedScale else 1f,
+        animationSpec = spring(),
+        label = "tvFocusScale"
+    )
+
+    this
+        .onFocusChanged { isFocused = it.isFocused }
+        .scale(scale)
+        .then(
+            if (showFocus) {
+                Modifier.border(
+                    width = borderWidth,
+                    color = resolvedColor,
+                    shape = resolvedShape
+                )
+            } else {
+                Modifier
+            }
+        )
+}

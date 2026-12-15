@@ -83,6 +83,7 @@ import com.dking.crocapp.ui.components.QrCodeExpandedDialog
 import com.dking.crocapp.ui.components.QrCodeImage
 import com.dking.crocapp.ui.components.formatBytes
 import com.dking.crocapp.ui.receive.openHistoryTransfer
+import com.dking.crocapp.ui.util.tvFocusOutline
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -108,7 +109,10 @@ fun HistoryScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                    ) {
                         Icon(Icons.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }
                 },
@@ -135,7 +139,10 @@ fun HistoryScreen(
                 },
                 trailingIcon = if (uiState.searchQuery.isNotBlank()) {
                     {
-                        IconButton(onClick = { viewModel.setSearchQuery("") }) {
+                        IconButton(
+                            onClick = { viewModel.setSearchQuery("") },
+                            modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                        ) {
                             Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.history_clear_search))
                         }
                     }
@@ -155,6 +162,7 @@ fun HistoryScreen(
                     FilterChip(
                         selected = uiState.filter == filter,
                         onClick = { viewModel.setFilter(filter) },
+                        modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small),
                         label = {
                             Text(
                                 when (filter) {
@@ -289,6 +297,7 @@ private fun CompactHistoryCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusOutline(shape = MaterialTheme.shapes.large, focusedScale = 1.01f)
             .animateContentSize(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -450,7 +459,9 @@ private fun CompactHistoryCard(
             Box {
                 IconButton(
                     onClick = { showMenu = true },
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier
+                        .size(36.dp)
+                        .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
                 ) {
                     Icon(
                         Icons.Rounded.MoreVert,

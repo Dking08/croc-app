@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,6 +94,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dking.crocapp.BuildConfig
 import com.dking.crocapp.R
+import com.dking.crocapp.ui.util.safeLaunchPicker
+import com.dking.crocapp.ui.util.tvFocusOutline
 
 private const val MAX_VISIBLE_CODES = 6
 
@@ -120,7 +123,10 @@ fun SettingsScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                    ) {
                         Icon(Icons.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }
                 },
@@ -316,7 +322,8 @@ fun SettingsScreen(
                             savedCodeDraft = ""
                         },
                         enabled = savedCodeDraft.isNotBlank(),
-                        shape = MaterialTheme.shapes.large
+                        shape = MaterialTheme.shapes.large,
+                        modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large)
                     ) {
                         Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(20.dp))
                     }
@@ -340,7 +347,9 @@ fun SettingsScreen(
                         val remaining = prefs.savedCodePhrases.size - MAX_VISIBLE_CODES
                         FilledTonalButton(
                             onClick = { showAllCodes = !showAllCodes },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .tvFocusOutline(shape = MaterialTheme.shapes.large),
                             shape = MaterialTheme.shapes.large
                         ) {
                             Text(
@@ -448,8 +457,14 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilledTonalButton(
-                        onClick = { receiveLocationPicker.launch(null) },
-                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            safeLaunchPicker(context) {
+                                receiveLocationPicker.launch(null)
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .tvFocusOutline(shape = MaterialTheme.shapes.large),
                         shape = MaterialTheme.shapes.large
                     ) {
                         Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -459,7 +474,9 @@ fun SettingsScreen(
                     if (currentUri.isNotBlank()) {
                         FilledTonalButton(
                             onClick = { viewModel.clearReceiveLocation() },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .tvFocusOutline(shape = MaterialTheme.shapes.large),
                             shape = MaterialTheme.shapes.large
                         ) {
                             Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -486,7 +503,12 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .tvFocusOutline(shape = MaterialTheme.shapes.large, focusedScale = 1.01f)
+                            .clip(MaterialTheme.shapes.large)
+                            .clickable { viewModel.updateShowAdvancedSettings(!prefs.showAdvancedSettings) }
+                            .padding(vertical = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -546,7 +568,7 @@ fun SettingsScreen(
                             }
                             Switch(
                                 checked = prefs.showAdvancedSettings,
-                                onCheckedChange = { viewModel.updateShowAdvancedSettings(it) }
+                                onCheckedChange = null
                             )
                         }
                     }
@@ -573,7 +595,9 @@ fun SettingsScreen(
                                     ),
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                    modifier = Modifier.height(36.dp)
+                                    modifier = Modifier
+                                        .height(36.dp)
+                                        .tvFocusOutline(shape = MaterialTheme.shapes.large)
                                 ) {
                                     Icon(
                                         Icons.Rounded.Refresh,
@@ -870,7 +894,8 @@ fun SettingsScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 FilledTonalButton(
                                     onClick = { viewModel.clearLegacyBinary() },
-                                    shape = MaterialTheme.shapes.large
+                                    shape = MaterialTheme.shapes.large,
+                                    modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large)
                                 ) {
                                     Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -969,7 +994,8 @@ fun SettingsScreen(
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer
-                    )
+                    ),
+                    modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large)
                 ) {
                     Text(
                         stringResource(R.string.action_revert),
@@ -978,7 +1004,10 @@ fun SettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showResetAdvancedDialog = false }) {
+                TextButton(
+                    onClick = { showResetAdvancedDialog = false },
+                    modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large)
+                ) {
                     Text(stringResource(R.string.action_cancel))
                 }
             }
@@ -1058,7 +1087,9 @@ private fun SavedCodeRow(
         )
         IconButton(
             onClick = onDelete,
-            modifier = Modifier.size(28.dp)
+            modifier = Modifier
+                .size(28.dp)
+                .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
         ) {
             Icon(
                 Icons.Rounded.Close,
@@ -1151,7 +1182,10 @@ private fun PasswordTextFieldSetting(
         } else null,
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
         trailingIcon = {
-            IconButton(onClick = onToggleVisibility) {
+            IconButton(
+                onClick = onToggleVisibility,
+                modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+            ) {
                 Icon(
                     imageVector = if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                     contentDescription = if (visible) "Hide value" else "Show value"
@@ -1173,7 +1207,10 @@ private fun SwitchSetting(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp),
+            .tvFocusOutline(shape = MaterialTheme.shapes.medium, focusedScale = 1.01f)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1197,7 +1234,7 @@ private fun SwitchSetting(
         Spacer(modifier = Modifier.width(12.dp))
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange
+            onCheckedChange = null
         )
     }
 }
@@ -1228,6 +1265,7 @@ private fun DropdownSetting(
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
             modifier = Modifier
                 .fillMaxWidth()
+                .tvFocusOutline(shape = MaterialTheme.shapes.large, focusedScale = 1.01f)
                 .menuAnchor(MenuAnchorType.PrimaryNotEditable),
             shape = MaterialTheme.shapes.large
         )

@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dking.crocapp.R
 import com.dking.crocapp.croc.CrocEngine
+import com.dking.crocapp.ui.util.tvFocusOutline
 
 @Composable
 fun EngineBadge(
@@ -52,7 +53,11 @@ fun EngineBadge(
         shape = MaterialTheme.shapes.small,
         color = containerColor,
         contentColor = contentColor,
-        modifier = modifier
+        modifier = if (onClick != null) {
+            modifier.tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.05f)
+        } else {
+            modifier
+        }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

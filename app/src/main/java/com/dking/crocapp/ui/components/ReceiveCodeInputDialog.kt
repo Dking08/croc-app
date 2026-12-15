@@ -38,8 +38,11 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.shape.CircleShape
 import com.dking.crocapp.R
 import com.dking.crocapp.ui.scanner.QrScannerScreen
+import com.dking.crocapp.ui.util.rememberHasCamera
+import com.dking.crocapp.ui.util.tvFocusOutline
 import com.dking.crocapp.util.QrCodeParser
 
 @Composable
@@ -52,6 +55,7 @@ fun ReceiveCodeInputDialog(
     var codeText by remember { mutableStateOf(initialCode) }
     var saveAsDefault by remember { mutableStateOf(true) }
     var isScanning by remember { mutableStateOf(false) }
+    val hasCamera = rememberHasCamera()
     val clipboardManager = LocalClipboardManager.current
 
     val trimmedCode = codeText.trim()
@@ -123,18 +127,26 @@ fun ReceiveCodeInputDialog(
                     ),
                     trailingIcon = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { isScanning = true }) {
-                                Icon(
-                                    Icons.Rounded.QrCodeScanner,
-                                    contentDescription = stringResource(R.string.action_scan_qr)
-                                )
-                            }
-                            IconButton(onClick = {
-                                val clip = clipboardManager.getText()?.text ?: ""
-                                if (clip.isNotBlank()) {
-                                    codeText = QrCodeParser.parseCode(clip)
+                            if (hasCamera) {
+                                IconButton(
+                                    onClick = { isScanning = true },
+                                    modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.QrCodeScanner,
+                                        contentDescription = stringResource(R.string.action_scan_qr)
+                                    )
                                 }
-                            }) {
+                            }
+                            IconButton(
+                                onClick = {
+                                    val clip = clipboardManager.getText()?.text ?: ""
+                                    if (clip.isNotBlank()) {
+                                        codeText = QrCodeParser.parseCode(clip)
+                                    }
+                                },
+                                modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                            ) {
                                 Icon(
                                     Icons.Rounded.ContentPaste,
                                     contentDescription = stringResource(R.string.receive_paste)
@@ -148,13 +160,14 @@ fun ReceiveCodeInputDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.01f)
                             .clickable { saveAsDefault = !saveAsDefault }
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Checkbox(
                             checked = saveAsDefault,
-                            onCheckedChange = { saveAsDefault = it }
+                            onCheckedChange = null
                         )
                         Text(
                             text = stringResource(R.string.receive_input_code_save_default),
@@ -174,7 +187,8 @@ fun ReceiveCodeInputDialog(
                     }
                 },
                 enabled = canSubmit,
-                shape = MaterialTheme.shapes.large
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large)
             ) {
                 Text(stringResource(R.string.nav_receive))
             }
@@ -182,7 +196,8 @@ fun ReceiveCodeInputDialog(
         dismissButton = {
             TextButton(
                 onClick = onDismissRequest,
-                shape = MaterialTheme.shapes.large
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large)
             ) {
                 Text(stringResource(R.string.action_cancel))
             }

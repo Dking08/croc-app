@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dking.crocapp.R
+import com.dking.crocapp.ui.util.tvFocusOutline
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -88,17 +89,23 @@ fun QrCodeImage(
 
         Box(
             modifier = modifier
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color.White)
                 .then(
                     if (isClickable) {
-                        Modifier.clickable(
-                            role = Role.Button,
-                            onClickLabel = stringResource(R.string.qr_code_tap_to_expand)
-                        ) {
-                            showExpandedDialog = true
-                        }
-                    } else Modifier
+                        Modifier
+                            .tvFocusOutline(shape = RoundedCornerShape(16.dp), focusedScale = 1.04f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.White)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = stringResource(R.string.qr_code_tap_to_expand)
+                            ) {
+                                showExpandedDialog = true
+                            }
+                    } else {
+                        Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.White)
+                    }
                 )
                 .padding(padding),
             contentAlignment = Alignment.Center
@@ -191,7 +198,10 @@ fun QrCodeExpandedDialog(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    IconButton(onClick = onDismiss) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = stringResource(R.string.action_close),
@@ -251,7 +261,8 @@ fun QrCodeExpandedDialog(
                                     context.getString(R.string.qr_code_copied),
                                     Toast.LENGTH_SHORT
                                 ).show()
-                            }
+                            },
+                            modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ContentCopy,
@@ -284,7 +295,9 @@ fun QrCodeExpandedDialog(
                                 Toast.LENGTH_SHORT
                             ).show()
                         },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .tvFocusOutline(shape = RoundedCornerShape(12.dp)),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         shape = RoundedCornerShape(12.dp)
                     ) {
@@ -304,7 +317,9 @@ fun QrCodeExpandedDialog(
 
                     Button(
                         onClick = onDismiss,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .tvFocusOutline(shape = RoundedCornerShape(12.dp)),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         shape = RoundedCornerShape(12.dp)
                     ) {
