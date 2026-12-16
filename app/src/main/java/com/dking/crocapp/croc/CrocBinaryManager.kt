@@ -47,6 +47,8 @@ data class BinarySetupState(
     val errorMessage: String? = null
 )
 
+class UnsupportedAbiException(message: String) : IllegalStateException(message)
+
 class CrocBinaryManager(private val context: Context) {
 
     companion object {
@@ -142,6 +144,9 @@ class CrocBinaryManager(private val context: Context) {
 
         try {
             installBinaryFromNetwork(spec)
+        } catch (e: UnsupportedAbiException) {
+            markError(e.message ?: "This device CPU architecture is not supported by this APK.")
+            throw e
         } catch (e: Exception) {
             if (hasCachedBinary) {
                 Log.w(TAG, "Binary refresh failed for $engine, falling back to cached version", e)
@@ -187,6 +192,10 @@ class CrocBinaryManager(private val context: Context) {
         return try {
             getBinaryPath(engine)
             true
+        } catch (e: UnsupportedAbiException) {
+            markError(e.message ?: "This device CPU architecture is not supported by this APK.")
+            Log.e(TAG, "Unsupported ABI during binary initialization for $engine", e)
+            false
         } catch (e: Exception) {
             val spec = specFor(engine)
             if (!hasInstalledBinary(spec) && !hasPackagedNativeBinary(spec)) {
@@ -341,8 +350,9 @@ class CrocBinaryManager(private val context: Context) {
 
     private fun requireSupportedAbi() {
         if (Build.SUPPORTED_ABIS.none { it == "arm64-v8a" }) {
-            throw IllegalStateException(
-                "This build currently downloads only the arm64 croc binary."
+            val abis = Build.SUPPORTED_ABIS.joinToString().ifBlank { "unknown" }
+            throw UnsupportedAbiException(
+                "Unsupported device ABI ($abis). This APK includes only arm64-v8a; install the armeabi-v7a build for 32-bit Android/TV devices."
             )
         }
     }
