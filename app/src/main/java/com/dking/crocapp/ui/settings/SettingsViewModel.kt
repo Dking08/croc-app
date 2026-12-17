@@ -6,7 +6,11 @@ import androidx.lifecycle.viewModelScope
 import com.dking.crocapp.CrocApp
 import com.dking.crocapp.croc.CrocEngine
 import com.dking.crocapp.data.preferences.UserPreferencesRepository
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -16,11 +20,16 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     private val prefsRepo = UserPreferencesRepository(application)
     private val binaryManager = app.binaryManager
 
-    val preferences = prefsRepo.preferencesFlow.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
-        UserPreferencesRepository.CrocPreferences()
-    )
+    private val _isLoaded = MutableStateFlow(false)
+    val isLoaded: StateFlow<Boolean> = _isLoaded.asStateFlow()
+
+    val preferences = prefsRepo.preferencesFlow
+        .onEach { _isLoaded.value = true }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            UserPreferencesRepository.CrocPreferences()
+        )
 
     fun updateRelayAddress(value: String) = viewModelScope.launch { prefsRepo.updateRelayAddress(value) }
     fun updateRelayPassword(value: String) = viewModelScope.launch { prefsRepo.updateRelayPassword(value) }

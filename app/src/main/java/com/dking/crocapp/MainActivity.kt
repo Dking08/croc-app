@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -45,7 +46,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -80,6 +83,10 @@ import com.dking.crocapp.ui.setup.CrocBinarySetupScreen
 import com.dking.crocapp.ui.settings.SettingsScreen
 import com.dking.crocapp.ui.settings.SettingsViewModel
 import com.dking.crocapp.ui.theme.CrocTheme
+import com.dking.crocapp.ui.util.LocalHasCamera
+import com.dking.crocapp.ui.util.LocalIsTvDevice
+import com.dking.crocapp.ui.util.hasCameraHardware
+import com.dking.crocapp.ui.util.isTvDevice
 import com.dking.crocapp.ui.util.rememberIsTvDevice
 import com.dking.crocapp.ui.util.tvFocusOutline
 import com.dking.crocapp.util.QrCodeParser
@@ -88,16 +95,21 @@ import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
 
+    private val settingsViewModel: SettingsViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        splashScreen.setKeepOnScreenCondition { !settingsViewModel.isLoaded.value }
+
         val sharedContent = handleShareIntent(intent)
         val binaryManager = (application as CrocApp).binaryManager
+        val isTv = isTvDevice(this)
+        val hasCamera = hasCameraHardware(this)
 
         setContent {
-            val settingsViewModel: SettingsViewModel = viewModel()
             val prefs by settingsViewModel.preferences.collectAsStateWithLifecycle()
 
             val isDark = when (prefs.themeMode) {
@@ -106,19 +118,24 @@ class MainActivity : AppCompatActivity() {
                 else -> isSystemInDarkTheme()
             }
 
-            CrocTheme(
-                darkTheme = isDark,
-                amoledDark = prefs.amoledDark
+            CompositionLocalProvider(
+                LocalIsTvDevice provides isTv,
+                LocalHasCamera provides hasCamera
             ) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
+                CrocTheme(
+                    darkTheme = isDark,
+                    amoledDark = prefs.amoledDark
                 ) {
-                    CrocApp(
-                        sharedContent = sharedContent,
-                        settingsViewModel = settingsViewModel,
-                        binaryManager = binaryManager
-                    )
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
+                        CrocApp(
+                            sharedContent = sharedContent,
+                            settingsViewModel = settingsViewModel,
+                            binaryManager = binaryManager
+                        )
+                    }
                 }
             }
         }
@@ -184,7 +201,8 @@ fun CrocApp(
     val setupState by binaryManager.setupState.collectAsStateWithLifecycle()
     val retryScope = rememberCoroutineScope()
 
-    val showBottomBar = currentRoute in CrocDestination.bottomNavItems.map { it.route }
+    val bottomNavRoutes = remember { CrocDestination.bottomNavItems.map { it.route }.toSet() }
+    val showBottomBar = currentRoute == null || currentRoute in bottomNavRoutes
     val isTv = rememberIsTvDevice()
 
     val sendViewModel: SendViewModel = viewModel()
@@ -243,8 +261,9 @@ fun CrocApp(
     // Determine tab indices for directional animations
     val tabRoutes = CrocDestination.bottomNavItems.map { it.route }
 
+    val binaryReady = remember(setupState.phase) { binaryManager.isBinaryReady() }
     val shouldShowSetup = setupState.phase == BinarySetupPhase.Error ||
-            (!binaryManager.isBinaryReady() && setupState.phase != BinarySetupPhase.Ready)
+            (!binaryReady && setupState.phase != BinarySetupPhase.Ready)
 
     if (shouldShowSetup) {
         CrocBinarySetupScreen(
@@ -291,73 +310,89 @@ fun CrocApp(
                 startDestination = CrocDestination.Quick.route,
                 modifier = if (isTv) Modifier.widthIn(max = 980.dp).fillMaxSize() else Modifier.fillMaxSize(),
                 enterTransition = {
-                    // Determine direction based on tab index
-                    val fromIndex = tabRoutes.indexOf(initialState.destination.route)
-                    val toIndex = tabRoutes.indexOf(targetState.destination.route)
-                    when {
-                        fromIndex >= 0 && toIndex >= 0 -> {
-                            // Tab-to-tab: slide horizontally with spring
-                            val direction = if (toIndex > fromIndex) 1 else -1
-                            slideInHorizontally(
-                                initialOffsetX = { direction * it / 4 },
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMedium
-                                )
-                            ) + fadeIn(
-                                animationSpec = tween(200)
-                            )
-                        }
-                        else -> {
-                            // Push screens: slide up
-                            fadeIn(animationSpec = tween(200)) +
-                                    slideInVertically(
-                                        initialOffsetY = { it / 6 },
-                                        animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioNoBouncy,
-                                            stiffness = Spring.StiffnessMedium
-                                        )
+                    if (isTv) {
+                        fadeIn(animationSpec = tween(140))
+                    } else {
+                        // Determine direction based on tab index
+                        val fromIndex = tabRoutes.indexOf(initialState.destination.route)
+                        val toIndex = tabRoutes.indexOf(targetState.destination.route)
+                        when {
+                            fromIndex >= 0 && toIndex >= 0 -> {
+                                // Tab-to-tab: slide horizontally with spring
+                                val direction = if (toIndex > fromIndex) 1 else -1
+                                slideInHorizontally(
+                                    initialOffsetX = { direction * it / 4 },
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMedium
                                     )
+                                ) + fadeIn(
+                                    animationSpec = tween(200)
+                                )
+                            }
+                            else -> {
+                                // Push screens: slide up
+                                fadeIn(animationSpec = tween(200)) +
+                                        slideInVertically(
+                                            initialOffsetY = { it / 6 },
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = Spring.StiffnessMedium
+                                            )
+                                        )
+                            }
                         }
                     }
                 },
                 exitTransition = {
-                    val fromIndex = tabRoutes.indexOf(initialState.destination.route)
-                    val toIndex = tabRoutes.indexOf(targetState.destination.route)
-                    when {
-                        fromIndex >= 0 && toIndex >= 0 -> {
-                            val direction = if (toIndex > fromIndex) -1 else 1
-                            slideOutHorizontally(
-                                targetOffsetX = { direction * it / 4 },
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMedium
+                    if (isTv) {
+                        fadeOut(animationSpec = tween(120))
+                    } else {
+                        val fromIndex = tabRoutes.indexOf(initialState.destination.route)
+                        val toIndex = tabRoutes.indexOf(targetState.destination.route)
+                        when {
+                            fromIndex >= 0 && toIndex >= 0 -> {
+                                val direction = if (toIndex > fromIndex) -1 else 1
+                                slideOutHorizontally(
+                                    targetOffsetX = { direction * it / 4 },
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMedium
+                                    )
+                                ) + fadeOut(
+                                    animationSpec = tween(200)
                                 )
-                            ) + fadeOut(
-                                animationSpec = tween(200)
-                            )
-                        }
-                        else -> {
-                            fadeOut(animationSpec = tween(200))
+                            }
+                            else -> {
+                                fadeOut(animationSpec = tween(200))
+                            }
                         }
                     }
                 },
                 popEnterTransition = {
-                    fadeIn(animationSpec = tween(200)) +
-                            slideInVertically(
-                                initialOffsetY = { -it / 8 },
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMedium
+                    if (isTv) {
+                        fadeIn(animationSpec = tween(140))
+                    } else {
+                        fadeIn(animationSpec = tween(200)) +
+                                slideInVertically(
+                                    initialOffsetY = { -it / 8 },
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMedium
+                                    )
                                 )
-                            )
+                    }
                 },
                 popExitTransition = {
-                    fadeOut(animationSpec = tween(200)) +
-                            slideOutVertically(
-                                targetOffsetY = { it / 6 },
-                                animationSpec = tween(200)
-                            )
+                    if (isTv) {
+                        fadeOut(animationSpec = tween(120))
+                    } else {
+                        fadeOut(animationSpec = tween(200)) +
+                                slideOutVertically(
+                                    targetOffsetY = { it / 6 },
+                                    animationSpec = tween(200)
+                                )
+                    }
                 }
             ) {
                 composable(CrocDestination.Quick.route) {

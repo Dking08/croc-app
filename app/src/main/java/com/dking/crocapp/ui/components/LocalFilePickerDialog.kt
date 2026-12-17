@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,6 +45,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -91,7 +91,8 @@ private data class PickerEntry(
     val uri: Uri,
     val file: File?,
     val isDirectory: Boolean,
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    val subtitle: String? = null
 )
 
 @Composable
@@ -121,23 +122,38 @@ fun LocalFilePickerDialog(
         }
     }
 
-    val roots = remember(context, mode) { discoverStorageRoots(context, includeMediaStore = mode == LocalPickerMode.FILES) }
+    val roots = remember(context, mode) {
+        discoverStorageRoots(context, includeMediaStore = mode == LocalPickerMode.FILES)
+    }
     var selectedRoot by remember(roots) { mutableStateOf(roots.firstOrNull()) }
     var currentDir by remember(selectedRoot) { mutableStateOf(selectedRoot?.directory) }
     var isLoading by remember { mutableStateOf(false) }
     var entries by remember { mutableStateOf<List<PickerEntry>>(emptyList()) }
+    var cachedMediaFiles by remember(hasPermission) { mutableStateOf<List<PickerEntry>?>(null) }
     val selectedUris = remember { mutableStateListOf<Uri>() }
 
     LaunchedEffect(hasPermission, selectedRoot, currentDir, mode) {
         isLoading = true
-        entries = withContext(Dispatchers.IO) {
-            val root = selectedRoot
-            if (root?.isMediaStore == true) {
-                queryMediaStoreFiles(context)
+        val (loadedEntries, updatedMediaCache) = withContext(Dispatchers.IO) {
+            val mediaFiles = if (mode == LocalPickerMode.FILES) {
+                cachedMediaFiles ?: queryAllMediaStoreFiles(context)
             } else {
-                listDirectoryEntries(currentDir, directoriesOnly = mode == LocalPickerMode.FOLDER)
+                emptyList()
             }
+            val root = selectedRoot
+            val list = if (root?.isMediaStore == true) {
+                mediaFiles
+            } else {
+                listDirectoryWithMediaFallback(
+                    directory = currentDir,
+                    directoriesOnly = mode == LocalPickerMode.FOLDER,
+                    mediaFiles = mediaFiles
+                )
+            }
+            list to if (mode == LocalPickerMode.FILES) mediaFiles else cachedMediaFiles
         }
+        cachedMediaFiles = updatedMediaCache
+        entries = loadedEntries
         isLoading = false
     }
 
@@ -271,7 +287,11 @@ fun LocalFilePickerDialog(
                     }
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                if (isLoading) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                } else {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                }
 
                 // Directory & File list
                 Box(modifier = Modifier.weight(1f)) {
@@ -366,11 +386,22 @@ fun LocalFilePickerDialog(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        if (!entry.isDirectory && entry.sizeBytes > 0L) {
+                                        val detail = buildString {
+                                            if (!entry.isDirectory && entry.sizeBytes > 0L) {
+                                                append(formatBytes(entry.sizeBytes))
+                                            }
+                                            if (!entry.subtitle.isNullOrBlank()) {
+                                                if (isNotEmpty()) append(" • ")
+                                                append(entry.subtitle)
+                                            }
+                                        }
+                                        if (detail.isNotBlank()) {
                                             Text(
-                                                text = formatBytes(entry.sizeBytes),
+                                                text = detail,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
@@ -471,6 +502,10 @@ private fun discoverStorageRoots(context: Context, includeMediaStore: Boolean): 
         roots.add(StorageRoot(context.getString(R.string.local_picker_downloads), downloads))
     }
 
+    if (includeMediaStore) {
+        roots.add(StorageRoot(context.getString(R.string.local_picker_recent_files), directory = null, isMediaStore = true))
+    }
+
     val primary = Environment.getExternalStorageDirectory()
     if (primary != null && primary.exists() && primary.canRead() && seenPaths.add(primary.absolutePath)) {
         roots.add(StorageRoot(context.getString(R.string.local_picker_internal_storage), primary))
@@ -498,20 +533,19 @@ private fun discoverStorageRoots(context: Context, includeMediaStore: Boolean): 
         }
     }
 
-    if (includeMediaStore) {
-        roots.add(StorageRoot(context.getString(R.string.local_picker_recent_files), directory = null, isMediaStore = true))
-    }
     return roots
 }
 
-private fun listDirectoryEntries(directory: File?, directoriesOnly: Boolean): List<PickerEntry> {
+private fun listDirectoryWithMediaFallback(
+    directory: File?,
+    directoriesOnly: Boolean,
+    mediaFiles: List<PickerEntry>
+): List<PickerEntry> {
     if (directory == null || !directory.exists() || !directory.isDirectory) return emptyList()
-    val children = directory.listFiles() ?: return emptyList()
-    return children
-        .asSequence()
+
+    val directChildren = directory.listFiles().orEmpty()
         .filter { !it.name.startsWith(".") }
         .filter { it.isDirectory || (!directoriesOnly && it.isFile) }
-        .sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))
         .map { file ->
             PickerEntry(
                 name = file.name,
@@ -521,45 +555,129 @@ private fun listDirectoryEntries(directory: File?, directoriesOnly: Boolean): Li
                 sizeBytes = if (file.isFile) file.length() else 0L
             )
         }
-        .toList()
+
+    if (directoriesOnly) {
+        return directChildren.sortedBy { it.name.lowercase() }
+    }
+
+    // On Android 10+ scoped storage, File.listFiles() may omit non-owned/media files in shared folders;
+    // merge cached MediaStore items located in this directory so everything accessible appears together.
+    val existingNames = directChildren.mapTo(mutableSetOf()) { it.name.lowercase() }
+    val targetPath = directory.absolutePath.trimEnd('/')
+    val primaryRoot = Environment.getExternalStorageDirectory()?.absolutePath?.trimEnd('/').orEmpty()
+    val relativeTarget = if (primaryRoot.isNotEmpty() && targetPath.startsWith(primaryRoot)) {
+        targetPath.removePrefix(primaryRoot).trim('/')
+    } else null
+
+    val mediaMatches = if (relativeTarget != null) {
+        mediaFiles.filter { entry ->
+            (entry.subtitle?.trim('/') ?: "").equals(relativeTarget, ignoreCase = true) &&
+                existingNames.add(entry.name.lowercase())
+        }
+    } else {
+        emptyList()
+    }
+
+    return (directChildren + mediaMatches)
+        .sortedWith(compareBy<PickerEntry>({ !it.isDirectory }, { it.name.lowercase() }))
 }
 
-private fun queryMediaStoreFiles(context: Context): List<PickerEntry> {
-    val entries = mutableListOf<PickerEntry>()
-    val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
-    } else {
-        MediaStore.Files.getContentUri("external")
+private fun queryAllMediaStoreFiles(context: Context): List<PickerEntry> {
+    val results = mutableListOf<PickerEntry>()
+    val seenKeys = mutableSetOf<String>()
+
+    val collections = buildList {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            add(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL))
+        }
+        add(MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+        add(MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
+        add(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI)
+        add(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
+            } else {
+                MediaStore.Files.getContentUri("external")
+            }
+        )
     }
-    val projection = arrayOf(
-        MediaStore.Files.FileColumns._ID,
-        MediaStore.Files.FileColumns.DISPLAY_NAME,
-        MediaStore.Files.FileColumns.SIZE,
-        MediaStore.Files.FileColumns.MEDIA_TYPE
-    )
-    val sortOrder = "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC"
+
+    for (collection in collections) {
+        if (results.size >= 300) break
+        queryCollection(context, collection, results, seenKeys)
+    }
+    return results
+}
+
+private fun queryCollection(
+    context: Context,
+    collection: Uri,
+    out: MutableList<PickerEntry>,
+    seenKeys: MutableSet<String>
+) {
+    val hasRelativePath = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+    val projection = buildList {
+        add(MediaStore.MediaColumns._ID)
+        add(MediaStore.MediaColumns.DISPLAY_NAME)
+        add(MediaStore.MediaColumns.SIZE)
+        add(MediaStore.MediaColumns.MIME_TYPE)
+        @Suppress("DEPRECATION")
+        add(MediaStore.MediaColumns.DATA)
+        if (hasRelativePath) {
+            add(MediaStore.MediaColumns.RELATIVE_PATH)
+        }
+    }.toTypedArray()
+
+    val sortOrder = "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
     runCatching {
         context.contentResolver.query(collection, projection, null, null, sortOrder)?.use { cursor ->
-            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
-            val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
-            val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.SIZE)
-            while (cursor.moveToNext() && entries.size < 200) {
+            val idCol = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
+            val nameCol = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+            val sizeCol = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
+            val mimeCol = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
+            @Suppress("DEPRECATION")
+            val dataCol = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+            val relCol = if (hasRelativePath) cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH) else -1
+
+            val primaryRoot = Environment.getExternalStorageDirectory()?.absolutePath?.trimEnd('/').orEmpty()
+
+            while (cursor.moveToNext() && out.size < 300) {
+                if (idCol < 0) continue
                 val id = cursor.getLong(idCol)
-                val name = cursor.getString(nameCol) ?: continue
-                val size = cursor.getLong(sizeCol).coerceAtLeast(0L)
-                if (size <= 0L) continue
+                val rawData = if (dataCol >= 0) cursor.getString(dataCol) else null
+                val rawName = if (nameCol >= 0) cursor.getString(nameCol) else null
+                val name = rawName?.takeIf { it.isNotBlank() }
+                    ?: rawData?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+                    ?: continue
+                if (name.startsWith(".")) continue
+
+                val mime = if (mimeCol >= 0) cursor.getString(mimeCol) else null
+                val size = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol).coerceAtLeast(0L) else 0L
+                // Skip directory placeholders inside MediaStore.Files
+                if (mime.isNullOrBlank() && size == 0L) continue
+
+                val relPath = when {
+                    relCol >= 0 -> cursor.getString(relCol)?.trim('/')
+                    rawData != null && primaryRoot.isNotEmpty() && rawData.startsWith(primaryRoot) ->
+                        rawData.substringBeforeLast('/').removePrefix(primaryRoot).trim('/')
+                    else -> null
+                }
+
+                val dedupKey = "${name.lowercase()}|$size|${relPath.orEmpty().lowercase()}"
+                if (!seenKeys.add(dedupKey)) continue
+
                 val uri = ContentUris.withAppendedId(collection, id)
-                entries.add(
+                out.add(
                     PickerEntry(
                         name = name,
                         uri = uri,
                         file = null,
                         isDirectory = false,
-                        sizeBytes = size
+                        sizeBytes = size,
+                        subtitle = relPath
                     )
                 )
             }
         }
     }
-    return entries
 }

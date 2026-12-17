@@ -9,7 +9,7 @@ import android.content.res.Configuration
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -17,18 +17,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dking.crocapp.R
+
+val LocalIsTvDevice = staticCompositionLocalOf<Boolean?> { null }
+val LocalHasCamera = staticCompositionLocalOf<Boolean?> { null }
 
 /**
  * Returns true when running on an Android TV / Leanback device without a primary touchscreen.
@@ -52,12 +56,14 @@ fun hasCameraHardware(context: Context): Boolean {
 
 @Composable
 fun rememberIsTvDevice(): Boolean {
+    LocalIsTvDevice.current?.let { return it }
     val context = LocalContext.current
     return remember(context) { isTvDevice(context) }
 }
 
 @Composable
 fun rememberHasCamera(): Boolean {
+    LocalHasCamera.current?.let { return it }
     val context = LocalContext.current
     return remember(context) { hasCameraHardware(context) }
 }
@@ -127,13 +133,18 @@ fun Modifier.tvFocusOutline(
 
     val scale by animateFloatAsState(
         targetValue = if (showFocus) focusedScale else 1f,
-        animationSpec = spring(),
+        animationSpec = tween(durationMillis = 90),
         label = "tvFocusScale"
     )
 
     this
         .onFocusChanged { isFocused = it.isFocused }
-        .scale(scale)
+        .graphicsLayer {
+            if (scale != 1f) {
+                scaleX = scale
+                scaleY = scale
+            }
+        }
         .then(
             if (showFocus) {
                 Modifier.border(
