@@ -96,9 +96,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dking.crocapp.BuildConfig
 import com.dking.crocapp.R
+import com.dking.crocapp.ui.components.TvEditableFieldRow
+import com.dking.crocapp.ui.components.TvTextEditDialog
 import com.dking.crocapp.ui.util.hasRealDocumentPicker
+import com.dking.crocapp.ui.util.rememberIsTvDevice
 import com.dking.crocapp.ui.util.safeLaunchPicker
 import com.dking.crocapp.ui.util.tvFocusOutline
+import com.dking.crocapp.ui.util.tvFocusableInfo
 
 private const val MAX_VISIBLE_CODES = 6
 
@@ -110,9 +114,11 @@ fun SettingsScreen(
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val isTv = rememberIsTvDevice()
     var relayPasswordVisible by remember { mutableStateOf(false) }
     var defaultCodeVisible by remember { mutableStateOf(false) }
     var savedCodeDraft by remember { mutableStateOf("") }
+    var showAddSavedCodeDialog by remember { mutableStateOf(false) }
     var showAllCodes by remember { mutableStateOf(false) }
     var showResetAdvancedDialog by remember { mutableStateOf(false) }
 
@@ -151,7 +157,9 @@ fun SettingsScreen(
 
             // App Header Card
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tvFocusableInfo(shape = MaterialTheme.shapes.extraLarge),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
                 ),
@@ -305,30 +313,58 @@ fun SettingsScreen(
                     modifier = Modifier.padding(vertical = 4.dp),
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = savedCodeDraft,
-                        onValueChange = { savedCodeDraft = it },
-                        label = { Text(stringResource(R.string.settings_add_saved_code)) },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        placeholder = { Text(stringResource(R.string.settings_code_example_placeholder)) },
-                        shape = MaterialTheme.shapes.large
-                    )
+                if (isTv) {
                     FilledTonalButton(
-                        onClick = {
-                            viewModel.saveCodePhrase(savedCodeDraft)
-                            savedCodeDraft = ""
-                        },
-                        enabled = savedCodeDraft.isNotBlank(),
-                        shape = MaterialTheme.shapes.large,
-                        modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large)
+                        onClick = { showAddSavedCodeDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .tvFocusOutline(shape = MaterialTheme.shapes.large),
+                        shape = MaterialTheme.shapes.large
                     ) {
-                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.settings_add_saved_code))
+                    }
+                    if (showAddSavedCodeDialog) {
+                        TvTextEditDialog(
+                            title = stringResource(R.string.settings_add_saved_code),
+                            initialValue = "",
+                            placeholder = stringResource(R.string.settings_code_example_placeholder),
+                            onDismiss = { showAddSavedCodeDialog = false },
+                            onConfirm = { newCode ->
+                                showAddSavedCodeDialog = false
+                                if (newCode.isNotBlank()) {
+                                    viewModel.saveCodePhrase(newCode)
+                                }
+                            }
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = savedCodeDraft,
+                            onValueChange = { savedCodeDraft = it },
+                            label = { Text(stringResource(R.string.settings_add_saved_code)) },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            placeholder = { Text(stringResource(R.string.settings_code_example_placeholder)) },
+                            shape = MaterialTheme.shapes.large
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                viewModel.saveCodePhrase(savedCodeDraft)
+                                savedCodeDraft = ""
+                            },
+                            enabled = savedCodeDraft.isNotBlank(),
+                            shape = MaterialTheme.shapes.large,
+                            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large)
+                        ) {
+                            Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(20.dp))
+                        }
                     }
                 }
                 if (prefs.savedCodePhrases.isNotEmpty()) {
@@ -938,7 +974,11 @@ fun SettingsScreen(
             }
 
             // About
-            SettingsSection(icon = Icons.Rounded.Info, title = stringResource(R.string.settings_about_label)) {
+            SettingsSection(
+                icon = Icons.Rounded.Info,
+                title = stringResource(R.string.settings_about_label),
+                modifier = Modifier.tvFocusableInfo(shape = MaterialTheme.shapes.extraLarge)
+            ) {
                 InfoRow(label = stringResource(R.string.settings_app_version_label), value = BuildConfig.VERSION_NAME)
                 HorizontalDivider(
                     modifier = Modifier.padding(vertical = 2.dp),
@@ -1030,10 +1070,11 @@ fun SettingsScreen(
 private fun SettingsSection(
     icon: ImageVector,
     title: String,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
@@ -1144,6 +1185,16 @@ private fun TextFieldSetting(
     onValueChange: (String) -> Unit,
     placeholder: String = ""
 ) {
+    if (rememberIsTvDevice()) {
+        TvEditableFieldRow(
+            label = label,
+            value = value,
+            placeholder = placeholder,
+            onValueConfirm = onValueChange
+        )
+        return
+    }
+
     // Buffer locally to prevent cursor jumps from DataStore recomposition
     var localValue by remember(value) { mutableStateOf(value) }
 
@@ -1174,6 +1225,34 @@ private fun PasswordTextFieldSetting(
     visible: Boolean,
     onToggleVisibility: () -> Unit
 ) {
+    if (rememberIsTvDevice()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            TvEditableFieldRow(
+                label = label,
+                value = value,
+                placeholder = placeholder,
+                isPassword = true,
+                passwordVisible = visible,
+                onValueConfirm = onValueChange,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(
+                onClick = onToggleVisibility,
+                modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+            ) {
+                Icon(
+                    imageVector = if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                    contentDescription = if (visible) "Hide value" else "Show value"
+                )
+            }
+        }
+        return
+    }
+
     // Buffer locally to prevent cursor jumps from DataStore recomposition
     var localValue by remember(value) { mutableStateOf(value) }
 

@@ -36,6 +36,7 @@ import com.dking.crocapp.croc.BinarySetupState
 import com.dking.crocapp.R
 import com.dking.crocapp.ui.util.rememberIsTvDevice
 import com.dking.crocapp.ui.util.tvFocusOutline
+import com.dking.crocapp.ui.util.tvFocusableInfo
 import androidx.compose.ui.res.stringResource
 import java.util.Locale
 
@@ -120,7 +121,9 @@ private fun HeroCard(
     onRetry: (() -> Unit)?
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .tvFocusableInfo(shape = RoundedCornerShape(32.dp)),
         shape = RoundedCornerShape(32.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
@@ -276,7 +279,9 @@ private fun GuideCard(
     body: List<String>
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .tvFocusableInfo(shape = RoundedCornerShape(28.dp)),
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)

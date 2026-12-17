@@ -73,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dking.crocapp.R
 import com.dking.crocapp.ui.util.tvFocusOutline
+import com.dking.crocapp.ui.util.tvFocusableInfo
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -354,7 +355,9 @@ fun GuideScreen(
 @Composable
 private fun GuideHeroHeader() {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .tvFocusableInfo(shape = MaterialTheme.shapes.large),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
         ),
@@ -518,7 +521,9 @@ private fun GuideStepBlock(
     steps: List<String>
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .tvFocusableInfo(shape = MaterialTheme.shapes.medium),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainer
     ) {
@@ -575,7 +580,10 @@ private fun GuideItem(
     description: String
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .tvFocusableInfo(shape = MaterialTheme.shapes.medium)
+            .padding(vertical = 2.dp),
         verticalAlignment = Alignment.Top
     ) {
         Box(
@@ -618,7 +626,9 @@ private fun GuideErrorItem(
     solution: String
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .tvFocusableInfo(shape = MaterialTheme.shapes.medium),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainer
     ) {

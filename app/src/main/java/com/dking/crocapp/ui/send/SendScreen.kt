@@ -140,10 +140,12 @@ import com.dking.crocapp.ui.components.QrCodeExpandedDialog
 import com.dking.crocapp.ui.components.QrCodeImage
 import com.dking.crocapp.util.QrCodeParser
 import com.dking.crocapp.ui.components.TransferProgressCard
+import com.dking.crocapp.ui.components.TvEditableFieldRow
 import com.dking.crocapp.ui.components.formatBytes
 import com.dking.crocapp.ui.components.generateQrCodeBitmap
 import com.dking.crocapp.ui.components.progressBorder
 import com.dking.crocapp.ui.util.hasRealDocumentPicker
+import com.dking.crocapp.ui.util.rememberIsTvDevice
 import com.dking.crocapp.ui.util.safeLaunchPicker
 import com.dking.crocapp.ui.util.tvFocusOutline
 import java.io.File
@@ -161,6 +163,7 @@ fun SendScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     CrocVerificationDialog(viewModel.verificationPrompt, viewModel::answerVerification)
     val context = LocalContext.current
+    val isTv = rememberIsTvDevice()
     val clipboardManager = LocalClipboardManager.current
     var showQrCode by remember { mutableStateOf(false) }
     var hideCodePhrase by remember { mutableStateOf(true) }
@@ -666,16 +669,27 @@ fun SendScreen(
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
-                        OutlinedTextField(
-                            value = uiState.textToSend,
-                            onValueChange = { viewModel.updateTextToSend(it) },
-                            placeholder = { Text(stringResource(R.string.send_text_placeholder)) },
-                            modifier = Modifier.fillMaxWidth(),
-                            minLines = 4,
-                            maxLines = 6,
-                            enabled = !isTransferActive,
-                            shape = MaterialTheme.shapes.large
-                        )
+                        if (isTv) {
+                            TvEditableFieldRow(
+                                label = stringResource(R.string.send_quick_text),
+                                value = uiState.textToSend,
+                                placeholder = stringResource(R.string.send_text_placeholder),
+                                enabled = !isTransferActive,
+                                singleLine = false,
+                                onValueConfirm = { viewModel.updateTextToSend(it) }
+                            )
+                        } else {
+                            OutlinedTextField(
+                                value = uiState.textToSend,
+                                onValueChange = { viewModel.updateTextToSend(it) },
+                                placeholder = { Text(stringResource(R.string.send_text_placeholder)) },
+                                modifier = Modifier.fillMaxWidth(),
+                                minLines = 4,
+                                maxLines = 6,
+                                enabled = !isTransferActive,
+                                shape = MaterialTheme.shapes.large
+                            )
+                        }
                     }
                 }
             }
@@ -765,38 +779,74 @@ fun SendScreen(
                                 showCurrentMode = true
                             )
                         }
-                    OutlinedTextField(
-                        value = uiState.codePhrase,
-                        onValueChange = { viewModel.updateCodePhrase(it) },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !isTransferActive,
-                        singleLine = true,
-                        placeholder = { Text(stringResource(R.string.send_code_placeholder)) },
-                        shape = MaterialTheme.shapes.large,
-                        visualTransformation = if (hideCodePhrase) PasswordVisualTransformation() else VisualTransformation.None,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
-                        trailingIcon = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = { hideCodePhrase = !hideCodePhrase },
-                                    modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
-                                ) {
-                                    Icon(
-                                        imageVector = if (hideCodePhrase) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                                        contentDescription = if (hideCodePhrase) stringResource(R.string.send_show_code) else stringResource(R.string.send_hide_code)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        clipboardManager.setText(AnnotatedString(uiState.codePhrase))
-                                    },
-                                    modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
-                                ) {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.send_copy_code))
-                                }
+                    if (isTv) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            TvEditableFieldRow(
+                                label = stringResource(R.string.send_secret_code),
+                                value = uiState.codePhrase,
+                                placeholder = stringResource(R.string.send_code_placeholder),
+                                isPassword = true,
+                                passwordVisible = !hideCodePhrase,
+                                enabled = !isTransferActive,
+                                onValueConfirm = { viewModel.updateCodePhrase(it) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { hideCodePhrase = !hideCodePhrase },
+                                modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                            ) {
+                                Icon(
+                                    imageVector = if (hideCodePhrase) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                    contentDescription = if (hideCodePhrase) stringResource(R.string.send_show_code) else stringResource(R.string.send_hide_code)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    clipboardManager.setText(AnnotatedString(uiState.codePhrase))
+                                },
+                                modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                            ) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.send_copy_code))
                             }
                         }
-                    )
+                    } else {
+                        OutlinedTextField(
+                            value = uiState.codePhrase,
+                            onValueChange = { viewModel.updateCodePhrase(it) },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !isTransferActive,
+                            singleLine = true,
+                            placeholder = { Text(stringResource(R.string.send_code_placeholder)) },
+                            shape = MaterialTheme.shapes.large,
+                            visualTransformation = if (hideCodePhrase) PasswordVisualTransformation() else VisualTransformation.None,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
+                            trailingIcon = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { hideCodePhrase = !hideCodePhrase },
+                                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (hideCodePhrase) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                            contentDescription = if (hideCodePhrase) stringResource(R.string.send_show_code) else stringResource(R.string.send_hide_code)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            clipboardManager.setText(AnnotatedString(uiState.codePhrase))
+                                        },
+                                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                                    ) {
+                                        Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.send_copy_code))
+                                    }
+                                }
+                            }
+                        )
+                    }
 
                     // Action chips
                     FlowRow(
@@ -1502,6 +1552,7 @@ private fun StoreCompletedCard(
     onRevoke: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val isTv = rememberIsTvDevice()
     val clipboardManager = LocalClipboardManager.current
     var selectedTab by remember { mutableStateOf(StoreResultTab.BROWSER_LINK) }
     var showQrDialog by remember { mutableStateOf(false) }

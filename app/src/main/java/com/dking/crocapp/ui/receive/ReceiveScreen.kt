@@ -95,10 +95,12 @@ import com.dking.crocapp.R
 import com.dking.crocapp.croc.CrocTransferState
 import com.dking.crocapp.ui.components.EngineBadge
 import com.dking.crocapp.ui.components.TransferProgressCard
+import com.dking.crocapp.ui.components.TvEditableFieldRow
 import com.dking.crocapp.ui.components.formatBytes
 import com.dking.crocapp.ui.components.progressBorder
 import com.dking.crocapp.ui.util.hasRealDocumentPicker
 import com.dking.crocapp.ui.util.rememberHasCamera
+import com.dking.crocapp.ui.util.rememberIsTvDevice
 import com.dking.crocapp.ui.util.safeLaunchPicker
 import com.dking.crocapp.ui.util.tvFocusOutline
 
@@ -115,6 +117,7 @@ fun ReceiveScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     CrocVerificationDialog(viewModel.verificationPrompt, viewModel::answerVerification)
     val context = LocalContext.current
+    val isTv = rememberIsTvDevice()
     val hasCamera = rememberHasCamera()
     val clipboardManager = LocalClipboardManager.current
     var hideCodePhrase by remember { mutableStateOf(true) }
@@ -302,58 +305,100 @@ fun ReceiveScreen(
                         )
                     }
 
-                    OutlinedTextField(
-                        value = uiState.codePhrase,
-                        onValueChange = {
-                            highlightCodeInput = false
-                            viewModel.updateCodePhrase(it)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(codeFocusRequester),
-                        isError = highlightCodeInput && uiState.codePhrase.isBlank(),
-                        enabled = !isTransferActive,
-                        singleLine = true,
-                        placeholder = { Text(stringResource(R.string.receive_code_placeholder)) },
-                        shape = MaterialTheme.shapes.large,
-                        visualTransformation = if (hideCodePhrase) PasswordVisualTransformation() else VisualTransformation.None,
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.None,
-                            imeAction = ImeAction.Done
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onDone = {
-                                if (canReceive && !isTransferActive) {
-                                    if (isTransferFinished) {
-                                        viewModel.dismissTransferResult()
-                                    }
-                                    viewModel.startReceive()
-                                }
+                    if (isTv) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            TvEditableFieldRow(
+                                label = stringResource(R.string.receive_secret_code),
+                                value = uiState.codePhrase,
+                                placeholder = stringResource(R.string.receive_code_placeholder),
+                                isPassword = true,
+                                passwordVisible = !hideCodePhrase,
+                                enabled = !isTransferActive,
+                                onValueConfirm = {
+                                    highlightCodeInput = false
+                                    viewModel.updateCodePhrase(it)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .focusRequester(codeFocusRequester)
+                            )
+                            IconButton(
+                                onClick = { hideCodePhrase = !hideCodePhrase },
+                                modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                            ) {
+                                Icon(
+                                    imageVector = if (hideCodePhrase) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                    contentDescription = if (hideCodePhrase) stringResource(R.string.receive_show_code) else stringResource(R.string.receive_hide_code)
+                                )
                             }
-                        ),
-                        trailingIcon = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = { hideCodePhrase = !hideCodePhrase },
-                                    modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
-                                ) {
-                                    Icon(
-                                        imageVector = if (hideCodePhrase) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                                        contentDescription = if (hideCodePhrase) stringResource(R.string.receive_show_code) else stringResource(R.string.receive_hide_code)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        val clip = clipboardManager.getText()?.text ?: ""
-                                        viewModel.updateCodePhrase(clip)
-                                    },
-                                    modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
-                                ) {
-                                    Icon(Icons.Rounded.ContentPaste, contentDescription = stringResource(R.string.receive_paste))
-                                }
+                            IconButton(
+                                onClick = {
+                                    val clip = clipboardManager.getText()?.text ?: ""
+                                    viewModel.updateCodePhrase(clip)
+                                },
+                                modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                            ) {
+                                Icon(Icons.Rounded.ContentPaste, contentDescription = stringResource(R.string.receive_paste))
                             }
                         }
-                    )
+                    } else {
+                        OutlinedTextField(
+                            value = uiState.codePhrase,
+                            onValueChange = {
+                                highlightCodeInput = false
+                                viewModel.updateCodePhrase(it)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(codeFocusRequester),
+                            isError = highlightCodeInput && uiState.codePhrase.isBlank(),
+                            enabled = !isTransferActive,
+                            singleLine = true,
+                            placeholder = { Text(stringResource(R.string.receive_code_placeholder)) },
+                            shape = MaterialTheme.shapes.large,
+                            visualTransformation = if (hideCodePhrase) PasswordVisualTransformation() else VisualTransformation.None,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.None,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    if (canReceive && !isTransferActive) {
+                                        if (isTransferFinished) {
+                                            viewModel.dismissTransferResult()
+                                        }
+                                        viewModel.startReceive()
+                                    }
+                                }
+                            ),
+                            trailingIcon = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { hideCodePhrase = !hideCodePhrase },
+                                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (hideCodePhrase) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                            contentDescription = if (hideCodePhrase) stringResource(R.string.receive_show_code) else stringResource(R.string.receive_hide_code)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            val clip = clipboardManager.getText()?.text ?: ""
+                                            viewModel.updateCodePhrase(clip)
+                                        },
+                                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                                    ) {
+                                        Icon(Icons.Rounded.ContentPaste, contentDescription = stringResource(R.string.receive_paste))
+                                    }
+                                }
+                            }
+                        )
+                    }
 
                     // Action chips
                     FlowRow(

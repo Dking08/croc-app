@@ -11,6 +11,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -125,6 +126,10 @@ fun Modifier.tvFocusOutline(
 ): Modifier = composed {
     val isTv = rememberIsTvDevice()
     val inputModeManager = LocalInputModeManager.current
+    if (!isTv && inputModeManager.inputMode != InputMode.Keyboard) {
+        return@composed this
+    }
+
     var isFocused by remember { mutableStateOf(false) }
 
     val showFocus = isFocused && (isTv || inputModeManager.inputMode == InputMode.Keyboard)
@@ -156,4 +161,18 @@ fun Modifier.tvFocusOutline(
                 Modifier
             }
         )
+}
+
+/**
+ * Makes read-only info cards/rows reachable and highlighted via D-pad on TV only.
+ * On phones and tablets this is a complete no-op.
+ */
+fun Modifier.tvFocusableInfo(
+    shape: Shape? = null,
+    focusedScale: Float = 1.01f
+): Modifier = composed {
+    if (!rememberIsTvDevice()) return@composed this
+    this
+        .tvFocusOutline(shape = shape, focusedScale = focusedScale)
+        .focusable()
 }
