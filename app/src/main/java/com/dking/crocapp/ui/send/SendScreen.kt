@@ -134,13 +134,20 @@ import com.dking.crocapp.R
 import com.dking.crocapp.croc.CrocEngine
 import com.dking.crocapp.croc.CrocTransferState
 import com.dking.crocapp.ui.components.EngineBadge
+import com.dking.crocapp.ui.components.LocalFilePickerDialog
+import com.dking.crocapp.ui.components.LocalPickerMode
 import com.dking.crocapp.ui.components.QrCodeExpandedDialog
 import com.dking.crocapp.ui.components.QrCodeImage
 import com.dking.crocapp.util.QrCodeParser
 import com.dking.crocapp.ui.components.TransferProgressCard
+import com.dking.crocapp.ui.components.TvEditableFieldRow
 import com.dking.crocapp.ui.components.formatBytes
 import com.dking.crocapp.ui.components.generateQrCodeBitmap
 import com.dking.crocapp.ui.components.progressBorder
+import com.dking.crocapp.ui.util.hasRealDocumentPicker
+import com.dking.crocapp.ui.util.rememberIsTvDevice
+import com.dking.crocapp.ui.util.safeLaunchPicker
+import com.dking.crocapp.ui.util.tvFocusOutline
 import java.io.File
 import java.io.FileOutputStream
 
@@ -156,10 +163,13 @@ fun SendScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     CrocVerificationDialog(viewModel.verificationPrompt, viewModel::answerVerification)
     val context = LocalContext.current
+    val isTv = rememberIsTvDevice()
     val clipboardManager = LocalClipboardManager.current
     var showQrCode by remember { mutableStateOf(false) }
     var hideCodePhrase by remember { mutableStateOf(true) }
     var showAllFiles by remember { mutableStateOf(false) }
+    var showLocalFilePicker by remember { mutableStateOf(false) }
+    var showLocalFolderPicker by remember { mutableStateOf(false) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -175,6 +185,30 @@ fun SendScreen(
         if (uri != null) {
             viewModel.addFolder(uri)
         }
+    }
+
+    if (showLocalFilePicker) {
+        LocalFilePickerDialog(
+            mode = LocalPickerMode.FILES,
+            onDismissRequest = { showLocalFilePicker = false },
+            onFilesSelected = { uris ->
+                showLocalFilePicker = false
+                if (uris.isNotEmpty()) {
+                    viewModel.addFiles(uris)
+                }
+            }
+        )
+    }
+
+    if (showLocalFolderPicker) {
+        LocalFilePickerDialog(
+            mode = LocalPickerMode.FOLDER,
+            onDismissRequest = { showLocalFolderPicker = false },
+            onFolderSelected = { folder ->
+                showLocalFolderPicker = false
+                viewModel.addLocalFolder(folder)
+            }
+        )
     }
 
     val isTransferActive = uiState.transferState is CrocTransferState.Preparing ||
@@ -224,10 +258,16 @@ fun SendScreen(
                     )
                 },
                 actions = {
-                    IconButton(onClick = onNavigateToHistory) {
+                    IconButton(
+                        onClick = onNavigateToHistory,
+                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                    ) {
                         Icon(Icons.Outlined.History, contentDescription = stringResource(R.string.nav_history))
                     }
-                    IconButton(onClick = onNavigateToSettings) {
+                    IconButton(
+                        onClick = onNavigateToSettings,
+                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                    ) {
                         Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.nav_settings))
                     }
                 },
@@ -269,7 +309,8 @@ fun SendScreen(
                     elevation = FloatingActionButtonDefaults.elevation(
                         defaultElevation = 3.dp
                     ),
-                    expanded = canSend || isLegacyFallback || isStoreCompleted
+                    expanded = canSend || isLegacyFallback || isStoreCompleted,
+                    modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large)
                 )
             }
         }
@@ -394,9 +435,19 @@ fun SendScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             FilledTonalButton(
-                                onClick = { filePickerLauncher.launch(arrayOf("*/*")) },
+                                onClick = {
+                                    if (hasRealDocumentPicker(context, isTree = false)) {
+                                        safeLaunchPicker(context) {
+                                            filePickerLauncher.launch(arrayOf("*/*"))
+                                        }
+                                    } else {
+                                        showLocalFilePicker = true
+                                    }
+                                },
                                 enabled = !isTransferActive,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .tvFocusOutline(shape = MaterialTheme.shapes.large),
                                 shape = MaterialTheme.shapes.large
                             ) {
                                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -407,7 +458,9 @@ fun SendScreen(
                                 OutlinedButton(
                                     onClick = { viewModel.clearFiles() },
                                     enabled = !isTransferActive,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .tvFocusOutline(shape = MaterialTheme.shapes.large),
                                     shape = MaterialTheme.shapes.large
                                 ) {
                                     Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -508,9 +561,19 @@ fun SendScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             FilledTonalButton(
-                                onClick = { folderPickerLauncher.launch(null) },
+                                onClick = {
+                                    if (hasRealDocumentPicker(context, isTree = true)) {
+                                        safeLaunchPicker(context) {
+                                            folderPickerLauncher.launch(null)
+                                        }
+                                    } else {
+                                        showLocalFolderPicker = true
+                                    }
+                                },
                                 enabled = !isTransferActive,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .tvFocusOutline(shape = MaterialTheme.shapes.large),
                                 shape = MaterialTheme.shapes.large
                             ) {
                                 Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -521,7 +584,9 @@ fun SendScreen(
                                 OutlinedButton(
                                     onClick = { viewModel.clearFolder() },
                                     enabled = !isTransferActive,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .tvFocusOutline(shape = MaterialTheme.shapes.large),
                                     shape = MaterialTheme.shapes.large
                                 ) {
                                     Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -604,16 +669,27 @@ fun SendScreen(
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
-                        OutlinedTextField(
-                            value = uiState.textToSend,
-                            onValueChange = { viewModel.updateTextToSend(it) },
-                            placeholder = { Text(stringResource(R.string.send_text_placeholder)) },
-                            modifier = Modifier.fillMaxWidth(),
-                            minLines = 4,
-                            maxLines = 6,
-                            enabled = !isTransferActive,
-                            shape = MaterialTheme.shapes.large
-                        )
+                        if (isTv) {
+                            TvEditableFieldRow(
+                                label = stringResource(R.string.send_quick_text),
+                                value = uiState.textToSend,
+                                placeholder = stringResource(R.string.send_text_placeholder),
+                                enabled = !isTransferActive,
+                                singleLine = false,
+                                onValueConfirm = { viewModel.updateTextToSend(it) }
+                            )
+                        } else {
+                            OutlinedTextField(
+                                value = uiState.textToSend,
+                                onValueChange = { viewModel.updateTextToSend(it) },
+                                placeholder = { Text(stringResource(R.string.send_text_placeholder)) },
+                                modifier = Modifier.fillMaxWidth(),
+                                minLines = 4,
+                                maxLines = 6,
+                                enabled = !isTransferActive,
+                                shape = MaterialTheme.shapes.large
+                            )
+                        }
                     }
                 }
             }
@@ -642,7 +718,9 @@ fun SendScreen(
                         if (isTransferFinished) {
                             OutlinedButton(
                                 onClick = { viewModel.dismissTransferResult() },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .tvFocusOutline(shape = MaterialTheme.shapes.large),
                                 shape = MaterialTheme.shapes.large
                             ) {
                                 Text(stringResource(R.string.action_dismiss))
@@ -701,32 +779,74 @@ fun SendScreen(
                                 showCurrentMode = true
                             )
                         }
-                    OutlinedTextField(
-                        value = uiState.codePhrase,
-                        onValueChange = { viewModel.updateCodePhrase(it) },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !isTransferActive,
-                        singleLine = true,
-                        placeholder = { Text(stringResource(R.string.send_code_placeholder)) },
-                        shape = MaterialTheme.shapes.large,
-                        visualTransformation = if (hideCodePhrase) PasswordVisualTransformation() else VisualTransformation.None,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
-                        trailingIcon = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { hideCodePhrase = !hideCodePhrase }) {
-                                    Icon(
-                                        imageVector = if (hideCodePhrase) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                                        contentDescription = if (hideCodePhrase) stringResource(R.string.send_show_code) else stringResource(R.string.send_hide_code)
-                                    )
-                                }
-                                IconButton(onClick = {
+                    if (isTv) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            TvEditableFieldRow(
+                                label = stringResource(R.string.send_secret_code),
+                                value = uiState.codePhrase,
+                                placeholder = stringResource(R.string.send_code_placeholder),
+                                isPassword = true,
+                                passwordVisible = !hideCodePhrase,
+                                enabled = !isTransferActive,
+                                onValueConfirm = { viewModel.updateCodePhrase(it) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { hideCodePhrase = !hideCodePhrase },
+                                modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                            ) {
+                                Icon(
+                                    imageVector = if (hideCodePhrase) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                    contentDescription = if (hideCodePhrase) stringResource(R.string.send_show_code) else stringResource(R.string.send_hide_code)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
                                     clipboardManager.setText(AnnotatedString(uiState.codePhrase))
-                                }) {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.send_copy_code))
-                                }
+                                },
+                                modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                            ) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.send_copy_code))
                             }
                         }
-                    )
+                    } else {
+                        OutlinedTextField(
+                            value = uiState.codePhrase,
+                            onValueChange = { viewModel.updateCodePhrase(it) },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !isTransferActive,
+                            singleLine = true,
+                            placeholder = { Text(stringResource(R.string.send_code_placeholder)) },
+                            shape = MaterialTheme.shapes.large,
+                            visualTransformation = if (hideCodePhrase) PasswordVisualTransformation() else VisualTransformation.None,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
+                            trailingIcon = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { hideCodePhrase = !hideCodePhrase },
+                                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (hideCodePhrase) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                            contentDescription = if (hideCodePhrase) stringResource(R.string.send_show_code) else stringResource(R.string.send_hide_code)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            clipboardManager.setText(AnnotatedString(uiState.codePhrase))
+                                        },
+                                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                                    ) {
+                                        Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.send_copy_code))
+                                    }
+                                }
+                            }
+                        )
+                    }
 
                     // Action chips
                     FlowRow(
@@ -739,7 +859,8 @@ fun SendScreen(
                             label = { Text(stringResource(R.string.send_regenerate)) },
                             leadingIcon = {
                                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            }
+                            },
+                            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
                         )
                         AssistChip(
                             onClick = { viewModel.saveCurrentCode() },
@@ -747,7 +868,8 @@ fun SendScreen(
                             label = { Text(stringResource(R.string.action_save)) },
                             leadingIcon = {
                                 Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                            }
+                            },
+                            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
                         )
                         if (uiState.defaultCodePhrase.isNotBlank() && uiState.defaultCodePhrase != uiState.codePhrase) {
                             AssistChip(
@@ -756,7 +878,8 @@ fun SendScreen(
                                 label = { Text(stringResource(R.string.action_reset)) },
                                 leadingIcon = {
                                     Icon(Icons.Rounded.Home, contentDescription = stringResource(R.string.send_use_default_code), modifier = Modifier.size(18.dp))
-                                }
+                                },
+                                modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
                             )
                         }
                         AssistChip(
@@ -765,7 +888,8 @@ fun SendScreen(
                             label = { Text(if (showQrCode) stringResource(R.string.send_hide_qr) else stringResource(R.string.send_qr_code)) },
                             leadingIcon = {
                                 Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
-                            }
+                            },
+                            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
                         )
                         AssistChip(
                             onClick = {
@@ -778,7 +902,8 @@ fun SendScreen(
                             label = { Text(stringResource(R.string.send_share_qr)) },
                             leadingIcon = {
                                 Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                            }
+                            },
+                            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
                         )
                     }
 
@@ -804,7 +929,9 @@ fun SendScreen(
                                                     putExtra(Intent.EXTRA_TEXT, savedCode)
                                                     putExtra(Intent.EXTRA_SUBJECT, "croc code")
                                                 }
-                                                context.startActivity(Intent.createChooser(shareIntent, "Share code"))
+                                                runCatching {
+                                                    context.startActivity(Intent.createChooser(shareIntent, "Share code"))
+                                                }
                                             },
                                             onShareQr = {
                                                 shareQrCode(
@@ -844,7 +971,9 @@ fun SendScreen(
                     // Switch to Store Mode Card
                     Surface(
                         onClick = { viewModel.setDeliveryMode(DeliveryMode.STORE) },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .tvFocusOutline(shape = MaterialTheme.shapes.extraLarge),
                         shape = MaterialTheme.shapes.extraLarge,
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
@@ -901,7 +1030,9 @@ fun SendScreen(
                     // Switch to Normal Direct Mode Card
                     Surface(
                         onClick = { viewModel.setDeliveryMode(DeliveryMode.DIRECT) },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .tvFocusOutline(shape = MaterialTheme.shapes.extraLarge),
                         shape = MaterialTheme.shapes.extraLarge,
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
@@ -1001,7 +1132,9 @@ private fun CompactFileRow(
         if (onRemove != null) {
             IconButton(
                 onClick = onRemove,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier
+                    .size(28.dp)
+                    .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
             ) {
                 Icon(
                     Icons.Rounded.Close,
@@ -1069,22 +1202,28 @@ private fun SavedCodeChipWithActions(
     var showMenu by remember { mutableStateOf(false) }
 
     Box {
-        AssistChip(
-            onClick = onUse,
-            enabled = enabled,
-            label = {
-                Text(
-                    code,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+        Surface(
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (enabled) 0.5f else 0.2f)),
+            modifier = Modifier
+                .tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.04f)
+                .clip(MaterialTheme.shapes.small)
+                .combinedClickable(
+                    enabled = enabled,
+                    onClick = onUse,
+                    onLongClick = { showMenu = true }
                 )
-            },
-            modifier = Modifier.combinedClickable(
-                enabled = enabled,
-                onClick = onUse,
-                onLongClick = { showMenu = true }
+        ) {
+            Text(
+                text = code,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
             )
-        )
+        }
 
         androidx.compose.material3.DropdownMenu(
             expanded = showMenu,
@@ -1098,7 +1237,8 @@ private fun SavedCodeChipWithActions(
                 },
                 leadingIcon = {
                     Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
+                },
+                modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.01f)
             )
             androidx.compose.material3.DropdownMenuItem(
                 text = { Text(stringResource(R.string.action_copy)) },
@@ -1108,7 +1248,8 @@ private fun SavedCodeChipWithActions(
                 },
                 leadingIcon = {
                     Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
+                },
+                modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.01f)
             )
             androidx.compose.material3.DropdownMenuItem(
                 text = { Text(stringResource(R.string.action_share)) },
@@ -1118,7 +1259,8 @@ private fun SavedCodeChipWithActions(
                 },
                 leadingIcon = {
                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
+                },
+                modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.01f)
             )
             androidx.compose.material3.DropdownMenuItem(
                 text = { Text(stringResource(R.string.send_share_qr)) },
@@ -1128,7 +1270,8 @@ private fun SavedCodeChipWithActions(
                 },
                 leadingIcon = {
                     Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
+                },
+                modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.01f)
             )
         }
     }
@@ -1409,6 +1552,7 @@ private fun StoreCompletedCard(
     onRevoke: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val isTv = rememberIsTvDevice()
     val clipboardManager = LocalClipboardManager.current
     var selectedTab by remember { mutableStateOf(StoreResultTab.BROWSER_LINK) }
     var showQrDialog by remember { mutableStateOf(false) }
@@ -1744,7 +1888,9 @@ private fun StoreCompletedCard(
                                         putExtra(Intent.EXTRA_TEXT, activeContent)
                                         type = "text/plain"
                                     }
-                                    context.startActivity(Intent.createChooser(sendIntent, "Share"))
+                                    runCatching {
+                                        context.startActivity(Intent.createChooser(sendIntent, "Share"))
+                                    }
                                 },
                                 modifier = Modifier.size(32.dp)
                             ) {
@@ -1802,7 +1948,9 @@ private fun StoreCompletedCard(
             ) {
                 OutlinedButton(
                     onClick = { showQrDialog = true },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .tvFocusOutline(shape = MaterialTheme.shapes.medium),
                     shape = MaterialTheme.shapes.medium
                 ) {
                     Icon(
@@ -1820,7 +1968,9 @@ private fun StoreCompletedCard(
                 if (state.storeId.isNotBlank()) {
                     OutlinedButton(
                         onClick = { showRevokeDialog = true },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .tvFocusOutline(shape = MaterialTheme.shapes.medium),
                         shape = MaterialTheme.shapes.medium,
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = MaterialTheme.colorScheme.error
@@ -1846,7 +1996,8 @@ private fun StoreCompletedCard(
                 onClick = onDismiss,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp),
+                    .height(48.dp)
+                    .tvFocusOutline(shape = MaterialTheme.shapes.medium),
                 shape = MaterialTheme.shapes.medium,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,

@@ -1,3 +1,7 @@
+import org.gradle.api.file.Directory
+import org.gradle.api.file.RegularFile
+import org.gradle.api.provider.Provider
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -7,10 +11,32 @@ plugins {
 
 val crocSourceDir = rootProject.layout.projectDirectory.dir("third_party/croc-src")
 val crocLegacySourceDir = rootProject.layout.projectDirectory.dir("third_party/croc-src-legacy")
-val crocJniLibsRootDir = layout.buildDirectory.dir("generated/jniLibs/croc")
-val crocOutputDir = crocJniLibsRootDir.map { it.dir("arm64-v8a") }
-val crocOutputFile = crocOutputDir.map { it.file("libcroc.so") }
-val crocLegacyOutputFile = crocOutputDir.map { it.file("libcroc_legacy.so") }
+val crocArm64JniLibsRootDir = layout.buildDirectory.dir("generated/jniLibs/croc")
+val crocArm64OutputDir = crocArm64JniLibsRootDir.map { it.dir("arm64-v8a") }
+val crocArm64OutputFile = crocArm64OutputDir.map { it.file("libcroc.so") }
+val crocLegacyArm64OutputFile = crocArm64OutputDir.map { it.file("libcroc_legacy.so") }
+
+val crocArmv7JniLibsRootDir = layout.buildDirectory.dir("generated/jniLibs/croc-armv7")
+val crocArmv7OutputDir = crocArmv7JniLibsRootDir.map { it.dir("armeabi-v7a") }
+val crocArmv7OutputFile = crocArmv7OutputDir.map { it.file("libcroc.so") }
+val crocLegacyArmv7OutputFile = crocArmv7OutputDir.map { it.file("libcroc_legacy.so") }
+
+val enableAbiSplits = providers.gradleProperty("crocEnableAbiSplits")
+    .map { it.equals("true", ignoreCase = true) }
+    .getOrElse(false)
+val targetAbi = providers.gradleProperty("crocTargetAbi")
+    .orNull
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+check(targetAbi == null || targetAbi == "arm64-v8a" || targetAbi == "armeabi-v7a") {
+    "Unsupported crocTargetAbi '$targetAbi'. Expected 'arm64-v8a' or 'armeabi-v7a'."
+}
+val includeArm64 = enableAbiSplits || targetAbi == null || targetAbi == "arm64-v8a"
+val includeArmv7 = enableAbiSplits || targetAbi == "armeabi-v7a"
+val enableTvAllFiles = providers.gradleProperty("crocEnableTvAllFiles")
+    .map { it.equals("true", ignoreCase = true) }
+    .getOrElse(targetAbi == "armeabi-v7a")
+
 val goTelemetryDir = rootProject.layout.buildDirectory.dir("go/telemetry")
 val goCacheDir = rootProject.layout.buildDirectory.dir("go/cache")
 val goModCacheDir = rootProject.layout.buildDirectory.dir("go/mod-cache")
@@ -19,26 +45,36 @@ val goExecutable = providers.gradleProperty("crocGoExecutable")
     .orElse(providers.environmentVariable("CROC_GO"))
     .orElse(if (fdroidGoExecutable.exists()) fdroidGoExecutable.absolutePath else "go")
 
-val buildCrocAndroidArm64 by tasks.registering(Exec::class) {
+fun registerCrocBuildTask(
+    taskName: String,
+    taskDescription: String,
+    sourceDir: Directory,
+    outputDir: Provider<Directory>,
+    outputFile: Provider<RegularFile>,
+    goOs: String,
+    goArch: String,
+    goArm: String? = null,
+    goArm64: String? = null
+) = tasks.register(taskName, Exec::class.java) {
     group = "build"
-    description = "Build croc v11.7.2 for Android arm64 from vendored source."
-    workingDir = crocSourceDir.asFile
+    description = taskDescription
+    workingDir = sourceDir.asFile
 
     inputs.files(
-        fileTree(crocSourceDir) {
+        fileTree(sourceDir) {
             exclude(".git/**")
             exclude("build/**")
         }
     )
-    outputs.file(crocOutputFile)
+    outputs.file(outputFile)
 
     doFirst {
-        val vendorDir = crocSourceDir.dir("vendor").asFile
+        val vendorDir = sourceDir.dir("vendor").asFile
         check(vendorDir.exists()) {
-            "Vendored croc dependencies are missing at ${vendorDir.absolutePath}. Run `go mod vendor` in third_party/croc-src."
+            "Vendored croc dependencies are missing at ${vendorDir.absolutePath}. Run `go mod vendor` in ${sourceDir.asFile.name}."
         }
 
-        crocOutputDir.get().asFile.mkdirs()
+        outputDir.get().asFile.mkdirs()
         goTelemetryDir.get().asFile.mkdirs()
         goCacheDir.get().asFile.mkdirs()
         goModCacheDir.get().asFile.mkdirs()
@@ -50,9 +86,10 @@ val buildCrocAndroidArm64 by tasks.registering(Exec::class) {
     environment("GOTELEMETRYDIR", goTelemetryDir.get().asFile.absolutePath)
     environment("GOCACHE", goCacheDir.get().asFile.absolutePath)
     environment("GOMODCACHE", goModCacheDir.get().asFile.absolutePath)
-    environment("GOOS", "android")
-    environment("GOARCH", "arm64")
-    environment("GOARM64", "v8.0")
+    environment("GOOS", goOs)
+    environment("GOARCH", goArch)
+    if (goArm != null) environment("GOARM", goArm)
+    if (goArm64 != null) environment("GOARM64", goArm64)
     environment("CGO_ENABLED", "0")
 
     commandLine(
@@ -63,59 +100,55 @@ val buildCrocAndroidArm64 by tasks.registering(Exec::class) {
         "-buildvcs=false",
         "-ldflags=-s -w -buildid=",
         "-o",
-        crocOutputFile.get().asFile.absolutePath,
+        outputFile.get().asFile.absolutePath,
         "."
     )
 }
 
-val buildCrocLegacyAndroidArm64 by tasks.registering(Exec::class) {
-    group = "build"
-    description = "Build croc v10.6.0 for Android arm64 from vendored source."
-    workingDir = crocLegacySourceDir.asFile
+val buildCrocAndroidArm64 = registerCrocBuildTask(
+    taskName = "buildCrocAndroidArm64",
+    taskDescription = "Build croc v11.7.2 for Android arm64 from vendored source.",
+    sourceDir = crocSourceDir,
+    outputDir = crocArm64OutputDir,
+    outputFile = crocArm64OutputFile,
+    goOs = "android",
+    goArch = "arm64",
+    goArm64 = "v8.0"
+)
 
-    inputs.files(
-        fileTree(crocLegacySourceDir) {
-            exclude(".git/**")
-            exclude("build/**")
-        }
-    )
-    outputs.file(crocLegacyOutputFile)
+val buildCrocLegacyAndroidArm64 = registerCrocBuildTask(
+    taskName = "buildCrocLegacyAndroidArm64",
+    taskDescription = "Build croc v10.6.0 for Android arm64 from vendored source.",
+    sourceDir = crocLegacySourceDir,
+    outputDir = crocArm64OutputDir,
+    outputFile = crocLegacyArm64OutputFile,
+    goOs = "android",
+    goArch = "arm64",
+    goArm64 = "v8.0"
+)
 
-    doFirst {
-        val vendorDir = crocLegacySourceDir.dir("vendor").asFile
-        check(vendorDir.exists()) {
-            "Vendored legacy croc dependencies are missing at ${vendorDir.absolutePath}. Run `go mod vendor` in third_party/croc-src-legacy."
-        }
+// Go requires cgo for GOOS=android/arm, so armv7 uses a static Linux ARMv7 binary (CGO_ENABLED=0).
+val buildCrocAndroidArmv7 = registerCrocBuildTask(
+    taskName = "buildCrocAndroidArmv7",
+    taskDescription = "Build croc v11.7.2 for Android armeabi-v7a from vendored source.",
+    sourceDir = crocSourceDir,
+    outputDir = crocArmv7OutputDir,
+    outputFile = crocArmv7OutputFile,
+    goOs = "linux",
+    goArch = "arm",
+    goArm = "7"
+)
 
-        crocOutputDir.get().asFile.mkdirs()
-        goTelemetryDir.get().asFile.mkdirs()
-        goCacheDir.get().asFile.mkdirs()
-        goModCacheDir.get().asFile.mkdirs()
-    }
-
-    environment("GOENV", "off")
-    environment("GOWORK", "off")
-    environment("GOTELEMETRY", "off")
-    environment("GOTELEMETRYDIR", goTelemetryDir.get().asFile.absolutePath)
-    environment("GOCACHE", goCacheDir.get().asFile.absolutePath)
-    environment("GOMODCACHE", goModCacheDir.get().asFile.absolutePath)
-    environment("GOOS", "android")
-    environment("GOARCH", "arm64")
-    environment("GOARM64", "v8.0")
-    environment("CGO_ENABLED", "0")
-
-    commandLine(
-        goExecutable.get(),
-        "build",
-        "-mod=vendor",
-        "-trimpath",
-        "-buildvcs=false",
-        "-ldflags=-s -w -buildid=",
-        "-o",
-        crocLegacyOutputFile.get().asFile.absolutePath,
-        "."
-    )
-}
+val buildCrocLegacyAndroidArmv7 = registerCrocBuildTask(
+    taskName = "buildCrocLegacyAndroidArmv7",
+    taskDescription = "Build croc v10.6.0 for Android armeabi-v7a from vendored source.",
+    sourceDir = crocLegacySourceDir,
+    outputDir = crocArmv7OutputDir,
+    outputFile = crocLegacyArmv7OutputFile,
+    goOs = "linux",
+    goArch = "arm",
+    goArm = "7"
+)
 
 tasks.configureEach {
     if (
@@ -161,9 +194,28 @@ android {
         compose = true
         buildConfig = true
     }
+    if (enableAbiSplits) {
+        splits {
+            abi {
+                isEnable = true
+                reset()
+                include("arm64-v8a", "armeabi-v7a")
+                isUniversalApk = false
+            }
+        }
+    }
     sourceSets {
         getByName("main") {
-            jniLibs.srcDir(crocJniLibsRootDir)
+            if (includeArm64) {
+                jniLibs.srcDir(crocArm64JniLibsRootDir)
+            }
+            if (includeArmv7) {
+                jniLibs.srcDir(crocArmv7JniLibsRootDir)
+            }
+        }
+        if (enableTvAllFiles) {
+            getByName("debug").manifest.srcFile("src/tvStorage/AndroidManifest.xml")
+            getByName("release").manifest.srcFile("src/tvStorage/AndroidManifest.xml")
         }
     }
     packaging {
@@ -175,7 +227,12 @@ android {
 }
 
 tasks.matching { it.name == "preBuild" }.configureEach {
-    dependsOn(buildCrocAndroidArm64, buildCrocLegacyAndroidArm64)
+    if (includeArm64) {
+        dependsOn(buildCrocAndroidArm64, buildCrocLegacyAndroidArm64)
+    }
+    if (includeArmv7) {
+        dependsOn(buildCrocAndroidArmv7, buildCrocLegacyAndroidArmv7)
+    }
 }
 
 dependencies {

@@ -1,6 +1,7 @@
 package com.dking.crocapp.ui.quick
 
 import android.app.Application
+import android.content.ContentResolver
 import android.net.Uri
 import android.os.Environment
 import android.provider.OpenableColumns
@@ -483,6 +484,10 @@ class QuickViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun resolveDisplayName(uri: Uri): String {
+        if (uri.scheme == ContentResolver.SCHEME_FILE) {
+            val pathName = uri.path?.let { File(it).name }
+            if (!pathName.isNullOrBlank()) return pathName
+        }
         val context = getApplication<CrocApp>()
         var name = "unknown"
         context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
@@ -497,6 +502,10 @@ class QuickViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun resolveFileSize(uri: Uri): Long? {
+        if (uri.scheme == ContentResolver.SCHEME_FILE) {
+            val file = uri.path?.let(::File)
+            if (file != null && file.exists()) return file.length()
+        }
         val context = getApplication<CrocApp>()
         context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) {

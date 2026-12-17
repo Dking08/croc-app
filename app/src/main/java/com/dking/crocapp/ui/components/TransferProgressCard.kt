@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.dking.crocapp.R
 import com.dking.crocapp.croc.CrocEngine
 import com.dking.crocapp.croc.CrocTransferState
+import com.dking.crocapp.ui.util.tvFocusOutline
 
 @Composable
 fun TransferProgressCard(
@@ -107,7 +108,9 @@ fun TransferProgressCard(
                     )
                     FilledTonalButton(
                         onClick = onCancel,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .tvFocusOutline(shape = MaterialTheme.shapes.large),
                         shape = MaterialTheme.shapes.large
                     ) {
                         Text(stringResource(R.string.action_cancel))
@@ -166,7 +169,9 @@ fun TransferProgressCard(
 
                     FilledTonalButton(
                         onClick = onCancel,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .tvFocusOutline(shape = MaterialTheme.shapes.large),
                         shape = MaterialTheme.shapes.large
                     ) {
                         Text(stringResource(R.string.action_cancel))
@@ -214,7 +219,9 @@ fun TransferProgressCard(
                             if (onRetryLegacy != null) {
                                 Button(
                                     onClick = onRetryLegacy,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .tvFocusOutline(shape = MaterialTheme.shapes.large),
                                     shape = MaterialTheme.shapes.large
                                 ) {
                                     Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -229,7 +236,9 @@ fun TransferProgressCard(
                             // Receiving flow
                             Button(
                                 onClick = { (onSwitchToLegacy ?: onRetryLegacy)?.invoke() },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .tvFocusOutline(shape = MaterialTheme.shapes.large),
                                 shape = MaterialTheme.shapes.large
                             ) {
                                 Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -243,7 +252,9 @@ fun TransferProgressCard(
 
                         FilledTonalButton(
                             onClick = onCancel,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .tvFocusOutline(shape = MaterialTheme.shapes.large),
                             shape = MaterialTheme.shapes.large
                         ) {
                             Text(

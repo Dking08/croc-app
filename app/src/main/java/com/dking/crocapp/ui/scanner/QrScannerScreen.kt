@@ -20,7 +20,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.dking.crocapp.ui.util.rememberHasCamera
+import com.dking.crocapp.ui.util.tvFocusOutline
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CameraAlt
@@ -71,6 +74,7 @@ fun QrScannerScreen(
     onNavigateBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val hasCamera = rememberHasCamera()
     var hasCameraPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
@@ -84,8 +88,8 @@ fun QrScannerScreen(
         hasCameraPermission = granted
     }
 
-    LaunchedEffect(Unit) {
-        if (!hasCameraPermission) {
+    LaunchedEffect(hasCamera) {
+        if (hasCamera && !hasCameraPermission) {
             permissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
@@ -100,7 +104,10 @@ fun QrScannerScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                    ) {
                         Icon(Icons.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }
                 },
@@ -110,7 +117,14 @@ fun QrScannerScreen(
             )
         }
     ) { paddingValues ->
-        if (hasCameraPermission) {
+        if (!hasCamera) {
+            EmptyState(
+                icon = Icons.Rounded.CameraAlt,
+                title = stringResource(R.string.action_scan_qr),
+                subtitle = stringResource(R.string.camera_unavailable_toast),
+                modifier = Modifier.padding(paddingValues)
+            )
+        } else if (hasCameraPermission) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()

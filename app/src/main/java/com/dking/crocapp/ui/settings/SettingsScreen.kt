@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Close
@@ -53,19 +56,18 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -79,6 +81,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -93,6 +96,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dking.crocapp.BuildConfig
 import com.dking.crocapp.R
+import com.dking.crocapp.ui.components.TvEditableFieldRow
+import com.dking.crocapp.ui.components.TvTextEditDialog
+import com.dking.crocapp.ui.util.hasRealDocumentPicker
+import com.dking.crocapp.ui.util.rememberIsTvDevice
+import com.dking.crocapp.ui.util.safeLaunchPicker
+import com.dking.crocapp.ui.util.tvFocusOutline
+import com.dking.crocapp.ui.util.tvFocusableInfo
 
 private const val MAX_VISIBLE_CODES = 6
 
@@ -104,9 +114,11 @@ fun SettingsScreen(
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val isTv = rememberIsTvDevice()
     var relayPasswordVisible by remember { mutableStateOf(false) }
     var defaultCodeVisible by remember { mutableStateOf(false) }
     var savedCodeDraft by remember { mutableStateOf("") }
+    var showAddSavedCodeDialog by remember { mutableStateOf(false) }
     var showAllCodes by remember { mutableStateOf(false) }
     var showResetAdvancedDialog by remember { mutableStateOf(false) }
 
@@ -120,7 +132,10 @@ fun SettingsScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                    ) {
                         Icon(Icons.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }
                 },
@@ -142,7 +157,9 @@ fun SettingsScreen(
 
             // App Header Card
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tvFocusableInfo(shape = MaterialTheme.shapes.extraLarge),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
                 ),
@@ -296,29 +313,58 @@ fun SettingsScreen(
                     modifier = Modifier.padding(vertical = 4.dp),
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = savedCodeDraft,
-                        onValueChange = { savedCodeDraft = it },
-                        label = { Text(stringResource(R.string.settings_add_saved_code)) },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        placeholder = { Text(stringResource(R.string.settings_code_example_placeholder)) },
-                        shape = MaterialTheme.shapes.large
-                    )
+                if (isTv) {
                     FilledTonalButton(
-                        onClick = {
-                            viewModel.saveCodePhrase(savedCodeDraft)
-                            savedCodeDraft = ""
-                        },
-                        enabled = savedCodeDraft.isNotBlank(),
+                        onClick = { showAddSavedCodeDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .tvFocusOutline(shape = MaterialTheme.shapes.large),
                         shape = MaterialTheme.shapes.large
                     ) {
-                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.settings_add_saved_code))
+                    }
+                    if (showAddSavedCodeDialog) {
+                        TvTextEditDialog(
+                            title = stringResource(R.string.settings_add_saved_code),
+                            initialValue = "",
+                            placeholder = stringResource(R.string.settings_code_example_placeholder),
+                            onDismiss = { showAddSavedCodeDialog = false },
+                            onConfirm = { newCode ->
+                                showAddSavedCodeDialog = false
+                                if (newCode.isNotBlank()) {
+                                    viewModel.saveCodePhrase(newCode)
+                                }
+                            }
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = savedCodeDraft,
+                            onValueChange = { savedCodeDraft = it },
+                            label = { Text(stringResource(R.string.settings_add_saved_code)) },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            placeholder = { Text(stringResource(R.string.settings_code_example_placeholder)) },
+                            shape = MaterialTheme.shapes.large
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                viewModel.saveCodePhrase(savedCodeDraft)
+                                savedCodeDraft = ""
+                            },
+                            enabled = savedCodeDraft.isNotBlank(),
+                            shape = MaterialTheme.shapes.large,
+                            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large)
+                        ) {
+                            Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(20.dp))
+                        }
                     }
                 }
                 if (prefs.savedCodePhrases.isNotEmpty()) {
@@ -340,7 +386,9 @@ fun SettingsScreen(
                         val remaining = prefs.savedCodePhrases.size - MAX_VISIBLE_CODES
                         FilledTonalButton(
                             onClick = { showAllCodes = !showAllCodes },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .tvFocusOutline(shape = MaterialTheme.shapes.large),
                             shape = MaterialTheme.shapes.large
                         ) {
                             Text(
@@ -448,8 +496,22 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilledTonalButton(
-                        onClick = { receiveLocationPicker.launch(null) },
-                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            if (hasRealDocumentPicker(context, isTree = true)) {
+                                safeLaunchPicker(context) {
+                                    receiveLocationPicker.launch(null)
+                                }
+                            } else {
+                                Toast.makeText(
+                                    context,
+                                    R.string.folder_picker_unavailable_toast,
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .tvFocusOutline(shape = MaterialTheme.shapes.large),
                         shape = MaterialTheme.shapes.large
                     ) {
                         Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -459,7 +521,9 @@ fun SettingsScreen(
                     if (currentUri.isNotBlank()) {
                         FilledTonalButton(
                             onClick = { viewModel.clearReceiveLocation() },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .tvFocusOutline(shape = MaterialTheme.shapes.large),
                             shape = MaterialTheme.shapes.large
                         ) {
                             Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -486,7 +550,12 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .tvFocusOutline(shape = MaterialTheme.shapes.large, focusedScale = 1.01f)
+                            .clip(MaterialTheme.shapes.large)
+                            .clickable { viewModel.updateShowAdvancedSettings(!prefs.showAdvancedSettings) }
+                            .padding(vertical = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -546,7 +615,7 @@ fun SettingsScreen(
                             }
                             Switch(
                                 checked = prefs.showAdvancedSettings,
-                                onCheckedChange = { viewModel.updateShowAdvancedSettings(it) }
+                                onCheckedChange = null
                             )
                         }
                     }
@@ -573,7 +642,9 @@ fun SettingsScreen(
                                     ),
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                    modifier = Modifier.height(36.dp)
+                                    modifier = Modifier
+                                        .height(36.dp)
+                                        .tvFocusOutline(shape = MaterialTheme.shapes.large)
                                 ) {
                                     Icon(
                                         Icons.Rounded.Refresh,
@@ -870,7 +941,8 @@ fun SettingsScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 FilledTonalButton(
                                     onClick = { viewModel.clearLegacyBinary() },
-                                    shape = MaterialTheme.shapes.large
+                                    shape = MaterialTheme.shapes.large,
+                                    modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large)
                                 ) {
                                     Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -902,7 +974,11 @@ fun SettingsScreen(
             }
 
             // About
-            SettingsSection(icon = Icons.Rounded.Info, title = stringResource(R.string.settings_about_label)) {
+            SettingsSection(
+                icon = Icons.Rounded.Info,
+                title = stringResource(R.string.settings_about_label),
+                modifier = Modifier.tvFocusableInfo(shape = MaterialTheme.shapes.extraLarge)
+            ) {
                 InfoRow(label = stringResource(R.string.settings_app_version_label), value = BuildConfig.VERSION_NAME)
                 HorizontalDivider(
                     modifier = Modifier.padding(vertical = 2.dp),
@@ -969,7 +1045,8 @@ fun SettingsScreen(
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer
-                    )
+                    ),
+                    modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large)
                 ) {
                     Text(
                         stringResource(R.string.action_revert),
@@ -978,7 +1055,10 @@ fun SettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showResetAdvancedDialog = false }) {
+                TextButton(
+                    onClick = { showResetAdvancedDialog = false },
+                    modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large)
+                ) {
                     Text(stringResource(R.string.action_cancel))
                 }
             }
@@ -990,10 +1070,11 @@ fun SettingsScreen(
 private fun SettingsSection(
     icon: ImageVector,
     title: String,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
@@ -1058,7 +1139,9 @@ private fun SavedCodeRow(
         )
         IconButton(
             onClick = onDelete,
-            modifier = Modifier.size(28.dp)
+            modifier = Modifier
+                .size(28.dp)
+                .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
         ) {
             Icon(
                 Icons.Rounded.Close,
@@ -1102,6 +1185,16 @@ private fun TextFieldSetting(
     onValueChange: (String) -> Unit,
     placeholder: String = ""
 ) {
+    if (rememberIsTvDevice()) {
+        TvEditableFieldRow(
+            label = label,
+            value = value,
+            placeholder = placeholder,
+            onValueConfirm = onValueChange
+        )
+        return
+    }
+
     // Buffer locally to prevent cursor jumps from DataStore recomposition
     var localValue by remember(value) { mutableStateOf(value) }
 
@@ -1132,6 +1225,34 @@ private fun PasswordTextFieldSetting(
     visible: Boolean,
     onToggleVisibility: () -> Unit
 ) {
+    if (rememberIsTvDevice()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            TvEditableFieldRow(
+                label = label,
+                value = value,
+                placeholder = placeholder,
+                isPassword = true,
+                passwordVisible = visible,
+                onValueConfirm = onValueChange,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(
+                onClick = onToggleVisibility,
+                modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+            ) {
+                Icon(
+                    imageVector = if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                    contentDescription = if (visible) "Hide value" else "Show value"
+                )
+            }
+        }
+        return
+    }
+
     // Buffer locally to prevent cursor jumps from DataStore recomposition
     var localValue by remember(value) { mutableStateOf(value) }
 
@@ -1151,7 +1272,10 @@ private fun PasswordTextFieldSetting(
         } else null,
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
         trailingIcon = {
-            IconButton(onClick = onToggleVisibility) {
+            IconButton(
+                onClick = onToggleVisibility,
+                modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+            ) {
                 Icon(
                     imageVector = if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                     contentDescription = if (visible) "Hide value" else "Show value"
@@ -1173,7 +1297,10 @@ private fun SwitchSetting(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp),
+            .tvFocusOutline(shape = MaterialTheme.shapes.medium, focusedScale = 1.01f)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1197,12 +1324,11 @@ private fun SwitchSetting(
         Spacer(modifier = Modifier.width(12.dp))
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange
+            onCheckedChange = null
         )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DropdownSetting(
     label: String,
@@ -1213,35 +1339,82 @@ private fun DropdownSetting(
 ) {
     var expanded by remember { mutableStateOf(false) }
 
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = it },
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 2.dp)
     ) {
-        OutlinedTextField(
-            value = displayTransform(value),
-            onValueChange = {},
-            readOnly = true,
-            label = { Text(label) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .menuAnchor(MenuAnchorType.PrimaryNotEditable),
-            shape = MaterialTheme.shapes.large
-        )
-        ExposedDropdownMenu(
+                .tvFocusOutline(shape = MaterialTheme.shapes.large, focusedScale = 1.01f)
+                .clip(MaterialTheme.shapes.large)
+                .clickable { expanded = !expanded }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = displayTransform(value),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.ArrowDropDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.rotate(if (expanded) 180f else 0f)
+                )
+            }
+        }
+
+        DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false }
         ) {
             options.forEach { option ->
+                val isSelected = option == value
                 DropdownMenuItem(
-                    text = { Text(displayTransform(option)) },
+                    text = {
+                        Text(
+                            text = displayTransform(option),
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                        )
+                    },
                     onClick = {
                         onValueChange(option)
                         expanded = false
-                    }
+                    },
+                    trailingIcon = if (isSelected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    } else null,
+                    modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.01f)
                 )
             }
         }

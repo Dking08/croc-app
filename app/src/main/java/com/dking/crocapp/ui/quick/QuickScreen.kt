@@ -28,6 +28,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import com.dking.crocapp.ui.util.rememberHasCamera
+import com.dking.crocapp.ui.util.rememberIsTvDevice
+import com.dking.crocapp.ui.util.safeLaunchPicker
+import com.dking.crocapp.ui.util.tvFocusOutline
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Settings
@@ -94,12 +101,15 @@ import com.dking.crocapp.ui.components.CrocVerificationDialog
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dking.crocapp.R
 import com.dking.crocapp.croc.CrocTransferState
+import com.dking.crocapp.ui.components.LocalFilePickerDialog
+import com.dking.crocapp.ui.components.LocalPickerMode
 import com.dking.crocapp.ui.components.QrCodeImage
 import com.dking.crocapp.util.QrCodeParser
 import com.dking.crocapp.ui.components.formatBytes
 import com.dking.crocapp.ui.receive.ReceivedFile
 import com.dking.crocapp.ui.receive.openReceivedFile
 import com.dking.crocapp.ui.receive.shareReceivedFile
+import com.dking.crocapp.ui.util.hasRealDocumentPicker
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -117,6 +127,7 @@ fun QuickScreen(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     var showReceiveCodeDialog by remember { mutableStateOf(false) }
+    var showLocalFilePicker by remember { mutableStateOf(false) }
 
     val isTransferActive = uiState.transferState is CrocTransferState.Preparing ||
         uiState.transferState is CrocTransferState.WaitingForPeer ||
@@ -136,6 +147,16 @@ fun QuickScreen(
         }
     }
 
+    val isTv = rememberIsTvDevice()
+    val hasCamera = rememberHasCamera()
+    val primaryFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(isTv, showActionButtons) {
+        if (isTv && showActionButtons) {
+            runCatching { primaryFocusRequester.requestFocus() }
+        }
+    }
+
     if (showReceiveCodeDialog) {
         ReceiveCodeInputDialog(
             onDismissRequest = { showReceiveCodeDialog = false },
@@ -146,6 +167,69 @@ fun QuickScreen(
         )
     }
 
+    if (showLocalFilePicker) {
+        LocalFilePickerDialog(
+            mode = LocalPickerMode.FILES,
+            onDismissRequest = { showLocalFilePicker = false },
+            onFilesSelected = { uris ->
+                showLocalFilePicker = false
+                if (uris.isNotEmpty()) {
+                    viewModel.sendFiles(uris)
+                }
+            }
+        )
+    }
+
+    val onSendClick: () -> Unit = {
+        if (uiState.quickSendCode.isBlank()) {
+            val code = viewModel.ensureQuickSendCode()
+            Toast.makeText(
+                context,
+                context.getString(R.string.quick_code_auto_set_toast, code),
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        if (hasRealDocumentPicker(context, isTree = false)) {
+            safeLaunchPicker(context) {
+                filePickerLauncher.launch(arrayOf("*/*"))
+            }
+        } else {
+            showLocalFilePicker = true
+        }
+    }
+    val onClipboardSendClick: () -> Unit = {
+        val text = clipboardManager.getText()?.text ?: ""
+        if (text.isBlank()) {
+            Toast.makeText(context, R.string.quick_clipboard_empty_toast, Toast.LENGTH_SHORT).show()
+        } else {
+            if (uiState.quickSendCode.isBlank()) {
+                val code = viewModel.ensureQuickSendCode()
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.quick_code_auto_set_toast, code),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            viewModel.sendClipboardText(text)
+        }
+    }
+    val onReceiveClick: () -> Unit = {
+        if (uiState.quickReceiveCode.isBlank()) {
+            showReceiveCodeDialog = true
+        } else {
+            viewModel.startReceive()
+        }
+    }
+    val onQrReceiveClick: () -> Unit = {
+        if (hasCamera) {
+            onOpenScanner { code ->
+                viewModel.startReceiveFromQr(code)
+            }
+        } else {
+            Toast.makeText(context, R.string.camera_unavailable_toast, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -153,10 +237,16 @@ fun QuickScreen(
                     Text(stringResource(R.string.nav_quick), fontWeight = FontWeight.Bold)
                 },
                 actions = {
-                    IconButton(onClick = onNavigateToGuide) {
+                    IconButton(
+                        onClick = onNavigateToGuide,
+                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                    ) {
                         Icon(Icons.Outlined.Info, contentDescription = stringResource(R.string.guide_title))
                     }
-                    IconButton(onClick = onNavigateToSettings) {
+                    IconButton(
+                        onClick = onNavigateToSettings,
+                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                    ) {
                         Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.nav_settings))
                     }
                 },
@@ -166,93 +256,159 @@ fun QuickScreen(
             )
         }
     ) { paddingValues ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            Column(
+        if (isTv && showActionButtons) {
+            Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 8.dp)
-                    .padding(bottom = if (showActionButtons) 244.dp else 24.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .padding(paddingValues)
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(28.dp)
             ) {
-                QuickBrandHeader()
-
-                if (showTransferSection) {
-                    TransferStatusSection(
-                        state = uiState.transferState,
-                        activeEngine = uiState.activeEngine,
-                        lastAction = uiState.lastAction,
-                        activeCode = uiState.activeCode,
-                        sharePreview = uiState.sharePreview,
-                        receivedText = uiState.receivedText,
-                        receivedFiles = uiState.receivedFiles,
-                        receiveLocationLabel = uiState.receiveLocationLabel,
-                        onCancel = { viewModel.cancelTransfer() },
-                        onRetryLegacy = { viewModel.retryWithLegacy() },
-                        onRetrySend = { viewModel.retrySend() },
-                        onSwitchToLegacy = { viewModel.switchToLegacyForNextReceive() },
-                        onDismiss = { viewModel.dismissResult() },
-                        onCopyText = { text ->
-                            clipboardManager.setText(AnnotatedString(text))
-                        }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    QuickBrandHeader(isTv = true)
+                    if (uiState.savedCodePhrases.isNotEmpty()) {
+                        QuickSavedCodesTvButton(
+                            savedCodes = uiState.savedCodePhrases,
+                            onSelectCode = { code -> viewModel.startReceiveWithCode(code) }
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    QuickActionButtons(
+                        enabled = true,
+                        savedCodes = uiState.savedCodePhrases,
+                        showQrReceive = hasCamera,
+                        primaryFocusRequester = primaryFocusRequester,
+                        onSendTap = onSendClick,
+                        onClipboardSendTap = onClipboardSendClick,
+                        onReceiveTap = onReceiveClick,
+                        onReceiveWithCode = { code ->
+                            viewModel.startReceiveWithCode(code)
+                        },
+                        onQrReceiveTap = onQrReceiveClick,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
-
-            if (showActionButtons) {
-                QuickActionButtons(
-                    enabled = true,
-                    savedCodes = uiState.savedCodePhrases,
-                    onSendTap = {
-                        if (uiState.quickSendCode.isBlank()) {
-                            val code = viewModel.ensureQuickSendCode()
-                            Toast.makeText(
-                                context,
-                                context.getString(R.string.quick_code_auto_set_toast, code),
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                        filePickerLauncher.launch(arrayOf("*/*"))
-                    },
-                    onClipboardSendTap = {
-                        val text = clipboardManager.getText()?.text ?: ""
-                        if (text.isBlank()) {
-                            Toast.makeText(context, R.string.quick_clipboard_empty_toast, Toast.LENGTH_SHORT).show()
-                        } else {
-                            if (uiState.quickSendCode.isBlank()) {
-                                val code = viewModel.ensureQuickSendCode()
-                                Toast.makeText(
-                                    context,
-                                    context.getString(R.string.quick_code_auto_set_toast, code),
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                            viewModel.sendClipboardText(text)
-                        }
-                    },
-                    onReceiveTap = {
-                        if (uiState.quickReceiveCode.isBlank()) {
-                            showReceiveCodeDialog = true
-                        } else {
-                            viewModel.startReceive()
-                        }
-                    },
-                    onReceiveWithCode = { code ->
-                        viewModel.startReceiveWithCode(code)
-                    },
-                    onQrReceiveTap = {
-                        onOpenScanner { code ->
-                            viewModel.startReceiveFromQr(code)
-                        }
-                    },
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+            ) {
+                Column(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 24.dp)
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 8.dp)
+                        .padding(bottom = if (showActionButtons) 244.dp else 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    QuickBrandHeader(isTv = isTv)
+
+                    if (showTransferSection) {
+                        TransferStatusSection(
+                            state = uiState.transferState,
+                            activeEngine = uiState.activeEngine,
+                            lastAction = uiState.lastAction,
+                            activeCode = uiState.activeCode,
+                            sharePreview = uiState.sharePreview,
+                            receivedText = uiState.receivedText,
+                            receivedFiles = uiState.receivedFiles,
+                            receiveLocationLabel = uiState.receiveLocationLabel,
+                            onCancel = { viewModel.cancelTransfer() },
+                            onRetryLegacy = { viewModel.retryWithLegacy() },
+                            onRetrySend = { viewModel.retrySend() },
+                            onSwitchToLegacy = { viewModel.switchToLegacyForNextReceive() },
+                            onDismiss = { viewModel.dismissResult() },
+                            onCopyText = { text ->
+                                clipboardManager.setText(AnnotatedString(text))
+                            }
+                        )
+                    }
+                }
+
+                if (showActionButtons) {
+                    QuickActionButtons(
+                        enabled = true,
+                        savedCodes = uiState.savedCodePhrases,
+                        showQrReceive = hasCamera,
+                        primaryFocusRequester = if (isTv) primaryFocusRequester else null,
+                        onSendTap = onSendClick,
+                        onClipboardSendTap = onClipboardSendClick,
+                        onReceiveTap = onReceiveClick,
+                        onReceiveWithCode = { code ->
+                            viewModel.startReceiveWithCode(code)
+                        },
+                        onQrReceiveTap = onQrReceiveClick,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 24.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickSavedCodesTvButton(
+    savedCodes: List<String>,
+    onSelectCode: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Box {
+        FilledTonalButton(
+            onClick = { expanded = true },
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.History,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(stringResource(R.string.quick_saved_codes))
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            savedCodes.take(10).forEach { code ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = code,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = FontWeight.Medium
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelectCode(code)
+                    },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Rounded.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.01f)
                 )
             }
         }
@@ -260,7 +416,7 @@ fun QuickScreen(
 }
 
 @Composable
-private fun QuickBrandHeader() {
+private fun QuickBrandHeader(isTv: Boolean = false) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -302,7 +458,7 @@ private fun QuickBrandHeader() {
                 }
             }
             Text(
-                text = stringResource(R.string.quick_hold_receive_hint),
+                text = stringResource(if (isTv) R.string.quick_tv_hint else R.string.quick_hold_receive_hint),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -373,7 +529,9 @@ private fun TransferStatusSection(
                 if (onRetryLegacy != null) {
                     Button(
                         onClick = onRetryLegacy,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .tvFocusOutline(shape = MaterialTheme.shapes.large),
                         shape = MaterialTheme.shapes.large
                     ) {
                         Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -384,7 +542,9 @@ private fun TransferStatusSection(
             } else {
                 Button(
                     onClick = { (onSwitchToLegacy ?: onRetryLegacy)?.invoke() },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .tvFocusOutline(shape = MaterialTheme.shapes.large),
                     shape = MaterialTheme.shapes.large
                 ) {
                     Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -404,7 +564,9 @@ private fun TransferStatusSection(
             if (!isExcludedFromRetry) {
                 Button(
                     onClick = onRetrySend,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .tvFocusOutline(shape = MaterialTheme.shapes.large),
                     shape = MaterialTheme.shapes.large
                 ) {
                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -416,7 +578,9 @@ private fun TransferStatusSection(
 
         FilledTonalButton(
             onClick = if (isFinished) onDismiss else onCancel,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .tvFocusOutline(shape = MaterialTheme.shapes.large),
             shape = MaterialTheme.shapes.large
         ) {
             Text(if (isFinished) stringResource(R.string.action_dismiss) else stringResource(R.string.action_cancel))
@@ -873,7 +1037,9 @@ private fun QuickReceivedFilesCard(receivedFiles: List<ReceivedFile>) {
                     }
                     IconButton(
                         onClick = { openReceivedFile(context, file) },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier
+                            .size(32.dp)
+                            .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
                     ) {
                         Icon(
                             Icons.Rounded.OpenInNew,
@@ -884,7 +1050,9 @@ private fun QuickReceivedFilesCard(receivedFiles: List<ReceivedFile>) {
                     }
                     IconButton(
                         onClick = { shareReceivedFile(context, file) },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier
+                            .size(32.dp)
+                            .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
                     ) {
                         Icon(
                             Icons.Rounded.Share,
@@ -953,7 +1121,9 @@ private fun QuickReceivedTextCard(
                                     context.startActivity(intent)
                                 } catch (_: Exception) {}
                             },
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier
+                                .size(34.dp)
+                                .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
                         ) {
                             Icon(
                                 Icons.Rounded.OpenInNew,
@@ -964,7 +1134,9 @@ private fun QuickReceivedTextCard(
                     }
                     IconButton(
                         onClick = { onCopyText(receivedText) },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier
+                            .size(34.dp)
+                            .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
                     ) {
                         Icon(
                             Icons.Rounded.ContentCopy,
@@ -1119,6 +1291,8 @@ private fun quickProgressMetric(state: CrocTransferState): String {
 private fun QuickActionButtons(
     enabled: Boolean,
     savedCodes: List<String>,
+    showQrReceive: Boolean = true,
+    primaryFocusRequester: FocusRequester? = null,
     onSendTap: () -> Unit,
     onClipboardSendTap: () -> Unit,
     onReceiveTap: () -> Unit,
@@ -1168,7 +1342,12 @@ private fun QuickActionButtons(
             enabled = enabled,
             onClick = onSendTap,
             elevation = 6.dp,
-            iconSize = mainIconSize
+            iconSize = mainIconSize,
+            buttonModifier = if (primaryFocusRequester != null) {
+                Modifier.focusRequester(primaryFocusRequester)
+            } else {
+                Modifier
+            }
         )
 
         // Slot 1: Receive (right main) — with long-press
@@ -1216,7 +1395,8 @@ private fun QuickActionButtons(
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
-                        }
+                        },
+                        modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.01f)
                     )
                 }
             }
@@ -1233,16 +1413,20 @@ private fun QuickActionButtons(
             iconSize = smallIconSize
         )
 
-        // Slot 3: QR Receive (small, upper-right of Receive)
-        SmallCircleButton(
-            icon = Icons.Rounded.QrCodeScanner,
-            size = smallSize,
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            enabled = enabled,
-            onClick = onQrReceiveTap,
-            iconSize = smallIconSize
-        )
+        // Slot 3: QR Receive (small, upper-right of Receive) — hidden if device has no camera
+        if (showQrReceive) {
+            SmallCircleButton(
+                icon = Icons.Rounded.QrCodeScanner,
+                size = smallSize,
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                enabled = enabled,
+                onClick = onQrReceiveTap,
+                iconSize = smallIconSize
+            )
+        } else {
+            Spacer(modifier = Modifier.size(smallSize))
+        }
     }
 }
 
@@ -1367,7 +1551,8 @@ private fun QuickCircleButton(
     enabled: Boolean,
     onClick: () -> Unit,
     elevation: Dp = 4.dp,
-    iconSize: Dp = 32.dp
+    iconSize: Dp = 32.dp,
+    buttonModifier: Modifier = Modifier
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -1400,9 +1585,10 @@ private fun QuickCircleButton(
             tonalElevation = 2.dp,
             shadowElevation = animatedElevation,
             interactionSource = interactionSource,
-            modifier = Modifier
+            modifier = buttonModifier
                 .size(size)
                 .scale(scale)
+                .tvFocusOutline(shape = CircleShape, focusedScale = 1.07f)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -1459,6 +1645,7 @@ private fun SmallCircleButton(
         modifier = Modifier
             .size(size)
             .scale(scale)
+            .tvFocusOutline(shape = CircleShape, focusedScale = 1.1f)
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -1518,6 +1705,7 @@ private fun QuickCircleButtonWithLongPress(
             modifier = Modifier
                 .size(size)
                 .scale(scale)
+                .tvFocusOutline(shape = CircleShape, focusedScale = 1.07f)
                 .combinedClickable(
                     enabled = enabled,
                     onClick = onClick,

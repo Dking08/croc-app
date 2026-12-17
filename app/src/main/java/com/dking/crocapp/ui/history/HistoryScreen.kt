@@ -81,8 +81,11 @@ import com.dking.crocapp.data.db.TransferType
 import com.dking.crocapp.ui.components.EmptyState
 import com.dking.crocapp.ui.components.QrCodeExpandedDialog
 import com.dking.crocapp.ui.components.QrCodeImage
+import com.dking.crocapp.ui.components.TvEditableFieldRow
 import com.dking.crocapp.ui.components.formatBytes
 import com.dking.crocapp.ui.receive.openHistoryTransfer
+import com.dking.crocapp.ui.util.rememberIsTvDevice
+import com.dking.crocapp.ui.util.tvFocusOutline
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -97,6 +100,7 @@ fun HistoryScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
+    val isTv = rememberIsTvDevice()
 
     Scaffold(
         topBar = {
@@ -108,7 +112,10 @@ fun HistoryScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                    ) {
                         Icon(Icons.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }
                 },
@@ -125,24 +132,51 @@ fun HistoryScreen(
                 .padding(horizontal = 16.dp)
         ) {
             // Search
-            OutlinedTextField(
-                value = uiState.searchQuery,
-                onValueChange = { viewModel.setSearchQuery(it) },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(stringResource(R.string.history_search_placeholder)) },
-                leadingIcon = {
-                    Icon(Icons.Rounded.Search, contentDescription = null)
-                },
-                trailingIcon = if (uiState.searchQuery.isNotBlank()) {
-                    {
-                        IconButton(onClick = { viewModel.setSearchQuery("") }) {
+            if (isTv) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TvEditableFieldRow(
+                        label = stringResource(R.string.nav_history),
+                        value = uiState.searchQuery,
+                        placeholder = stringResource(R.string.history_search_placeholder),
+                        onValueConfirm = { viewModel.setSearchQuery(it) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (uiState.searchQuery.isNotBlank()) {
+                        IconButton(
+                            onClick = { viewModel.setSearchQuery("") },
+                            modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                        ) {
                             Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.history_clear_search))
                         }
                     }
-                } else null,
-                singleLine = true,
-                shape = MaterialTheme.shapes.extraLarge
-            )
+                }
+            } else {
+                OutlinedTextField(
+                    value = uiState.searchQuery,
+                    onValueChange = { viewModel.setSearchQuery(it) },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text(stringResource(R.string.history_search_placeholder)) },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.Search, contentDescription = null)
+                    },
+                    trailingIcon = if (uiState.searchQuery.isNotBlank()) {
+                        {
+                            IconButton(
+                                onClick = { viewModel.setSearchQuery("") },
+                                modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.history_clear_search))
+                            }
+                        }
+                    } else null,
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.extraLarge
+                )
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -155,6 +189,7 @@ fun HistoryScreen(
                     FilterChip(
                         selected = uiState.filter == filter,
                         onClick = { viewModel.setFilter(filter) },
+                        modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small),
                         label = {
                             Text(
                                 when (filter) {
@@ -289,6 +324,7 @@ private fun CompactHistoryCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusOutline(shape = MaterialTheme.shapes.large, focusedScale = 1.01f)
             .animateContentSize(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -450,7 +486,9 @@ private fun CompactHistoryCard(
             Box {
                 IconButton(
                     onClick = { showMenu = true },
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier
+                        .size(36.dp)
+                        .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
                 ) {
                     Icon(
                         Icons.Rounded.MoreVert,

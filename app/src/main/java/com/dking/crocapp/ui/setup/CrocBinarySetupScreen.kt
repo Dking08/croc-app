@@ -29,10 +29,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.dp
 import com.dking.crocapp.croc.BinarySetupPhase
 import com.dking.crocapp.croc.BinarySetupState
 import com.dking.crocapp.R
+import com.dking.crocapp.ui.util.rememberIsTvDevice
+import com.dking.crocapp.ui.util.tvFocusOutline
+import com.dking.crocapp.ui.util.tvFocusableInfo
 import androidx.compose.ui.res.stringResource
 import java.util.Locale
 
@@ -41,6 +45,7 @@ fun CrocBinarySetupScreen(
     state: BinarySetupState,
     onRetry: (() -> Unit)? = null
 ) {
+    val isTv = rememberIsTvDevice()
     val gradient = Brush.verticalGradient(
         colors = listOf(
             MaterialTheme.colorScheme.surface,
@@ -56,7 +61,8 @@ fun CrocBinarySetupScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(gradient)
+                .background(gradient),
+            contentAlignment = if (isTv) Alignment.Center else Alignment.TopStart
         ) {
             Box(
                 modifier = Modifier
@@ -77,9 +83,12 @@ fun CrocBinarySetupScreen(
 
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .then(if (isTv) Modifier.widthIn(max = 760.dp) else Modifier.fillMaxSize())
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 24.dp),
+                    .padding(
+                        horizontal = if (isTv) 32.dp else 20.dp,
+                        vertical = 24.dp
+                    ),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 HeroCard(state = state, onRetry = onRetry)
@@ -112,7 +121,9 @@ private fun HeroCard(
     onRetry: (() -> Unit)?
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .tvFocusableInfo(shape = RoundedCornerShape(32.dp)),
         shape = RoundedCornerShape(32.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
@@ -182,7 +193,10 @@ private fun HeroCard(
                         color = MaterialTheme.colorScheme.error
                     )
                     if (onRetry != null) {
-                        Button(onClick = onRetry) {
+                        Button(
+                            onClick = onRetry,
+                            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large)
+                        ) {
                             Text(stringResource(R.string.setup_retry))
                         }
                     }
@@ -265,7 +279,9 @@ private fun GuideCard(
     body: List<String>
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .tvFocusableInfo(shape = RoundedCornerShape(28.dp)),
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)

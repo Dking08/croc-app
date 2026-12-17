@@ -72,6 +72,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dking.crocapp.R
+import com.dking.crocapp.ui.util.tvFocusOutline
+import com.dking.crocapp.ui.util.tvFocusableInfo
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -99,7 +101,10 @@ fun GuideScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                    ) {
                         Icon(
                             Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = stringResource(R.string.action_back)
@@ -350,7 +355,9 @@ fun GuideScreen(
 @Composable
 private fun GuideHeroHeader() {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .tvFocusableInfo(shape = MaterialTheme.shapes.large),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
         ),
@@ -439,6 +446,8 @@ private fun GuideSectionContainer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .tvFocusOutline(shape = MaterialTheme.shapes.large, focusedScale = 1.01f)
+                    .clip(MaterialTheme.shapes.large)
                     .clickable { onToggle() }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -474,9 +483,9 @@ private fun GuideSectionContainer(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                IconButton(
-                    onClick = onToggle,
-                    modifier = Modifier.size(36.dp)
+                Box(
+                    modifier = Modifier.size(36.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ExpandMore,
@@ -512,7 +521,9 @@ private fun GuideStepBlock(
     steps: List<String>
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .tvFocusableInfo(shape = MaterialTheme.shapes.medium),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainer
     ) {
@@ -569,7 +580,10 @@ private fun GuideItem(
     description: String
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .tvFocusableInfo(shape = MaterialTheme.shapes.medium)
+            .padding(vertical = 2.dp),
         verticalAlignment = Alignment.Top
     ) {
         Box(
@@ -612,7 +626,9 @@ private fun GuideErrorItem(
     solution: String
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .tvFocusableInfo(shape = MaterialTheme.shapes.medium),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainer
     ) {
@@ -708,7 +724,8 @@ private fun GuideFooterCard(
                 colors = ButtonDefaults.filledTonalButtonColors(
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                )
+                ),
+                modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.medium)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Language,
