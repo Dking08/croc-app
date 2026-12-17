@@ -33,6 +33,9 @@ check(targetAbi == null || targetAbi == "arm64-v8a" || targetAbi == "armeabi-v7a
 }
 val includeArm64 = enableAbiSplits || targetAbi == null || targetAbi == "arm64-v8a"
 val includeArmv7 = enableAbiSplits || targetAbi == "armeabi-v7a"
+val enableTvAllFiles = providers.gradleProperty("crocEnableTvAllFiles")
+    .map { it.equals("true", ignoreCase = true) }
+    .getOrElse(targetAbi == "armeabi-v7a")
 
 val goTelemetryDir = rootProject.layout.buildDirectory.dir("go/telemetry")
 val goCacheDir = rootProject.layout.buildDirectory.dir("go/cache")
@@ -209,6 +212,10 @@ android {
             if (includeArmv7) {
                 jniLibs.srcDir(crocArmv7JniLibsRootDir)
             }
+        }
+        if (enableTvAllFiles) {
+            getByName("debug").manifest.srcFile("src/tvStorage/AndroidManifest.xml")
+            getByName("release").manifest.srcFile("src/tvStorage/AndroidManifest.xml")
         }
     }
     packaging {

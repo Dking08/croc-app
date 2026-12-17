@@ -561,4 +561,13 @@
     <string name="local_picker_grant_permission">Grant Permission</string>
     <string name="local_picker_use_this_folder">Use This Folder</string>
     <string name="local_picker_confirm_files">Select (%1$d)</string>
+    <string name="local_picker_documents">Documents</string>
+    <string name="local_picker_movies">Movies</string>
+    <string name="local_picker_pictures">Pictures</string>
+    <string name="local_picker_music">Music</string>
+    <string name="local_picker_all_files_access_needed">Allow \"All files access\" to browse non-media files (APKs, ZIPs, PDFs) on Android 11+ TVs</string>
+    <string name="local_picker_allow_all_files">Allow Access</string>
+    <string name="local_picker_folder_items_one">%1$d item</string>
+    <string name="local_picker_folder_items_many">%1$d items</string>
+    <string name="local_picker_sidebar_title">Locations</string>
 </resources>

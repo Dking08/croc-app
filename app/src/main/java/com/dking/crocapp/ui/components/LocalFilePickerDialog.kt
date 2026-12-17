@@ -3,11 +3,14 @@ package com.dking.crocapp.ui.components
 import android.Manifest
 import android.content.ContentUris
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.storage.StorageManager
 import android.provider.MediaStore
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -15,12 +18,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,13 +37,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.InsertDriveFile
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PermMedia
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -51,9 +62,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -69,7 +84,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dking.crocapp.R
+import com.dking.crocapp.ui.util.safeLaunchPicker
 import com.dking.crocapp.ui.util.tvFocusOutline
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -80,11 +99,24 @@ enum class LocalPickerMode {
     FOLDER
 }
 
+private enum class RootKind {
+    INTERNAL,
+    DOWNLOADS,
+    DOCUMENTS,
+    MOVIES,
+    PICTURES,
+    MUSIC,
+    EXTERNAL_USB,
+    MEDIA_LIBRARY
+}
+
 private data class StorageRoot(
     val label: String,
     val directory: File?,
-    val isMediaStore: Boolean = false
-)
+    val kind: RootKind
+) {
+    val isMediaStore: Boolean get() = kind == RootKind.MEDIA_LIBRARY
+}
 
 private data class PickerEntry(
     val name: String,
@@ -92,6 +124,7 @@ private data class PickerEntry(
     val file: File?,
     val isDirectory: Boolean,
     val sizeBytes: Long,
+    val childCount: Int? = null,
     val subtitle: String? = null
 )
 
@@ -103,16 +136,41 @@ fun LocalFilePickerDialog(
     onFolderSelected: (File) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val requiredPermissions = remember { requiredStoragePermissions() }
     var hasPermission by remember {
         mutableStateOf(hasAnyStoragePermission(context, requiredPermissions))
     }
+    var hasAllFilesAccess by remember {
+        mutableStateOf(isAllFilesAccessGranted())
+    }
+    val declaresManageExternalStorage = remember(context) {
+        hasDeclaredPermission(context, "android.permission.MANAGE_EXTERNAL_STORAGE")
+    }
     var requestedOnce by remember { mutableStateOf(false) }
+    var refreshNonce by remember { mutableIntStateOf(0) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) {
         hasPermission = hasAnyStoragePermission(context, requiredPermissions)
+        refreshNonce++
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val permNow = hasAnyStoragePermission(context, requiredPermissions)
+                val allFilesNow = isAllFilesAccessGranted()
+                if (permNow != hasPermission || allFilesNow != hasAllFilesAccess) {
+                    hasPermission = permNow
+                    hasAllFilesAccess = allFilesNow
+                    refreshNonce++
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(Unit) {
@@ -122,17 +180,19 @@ fun LocalFilePickerDialog(
         }
     }
 
-    val roots = remember(context, mode) {
+    val roots = remember(context, mode, refreshNonce) {
         discoverStorageRoots(context, includeMediaStore = mode == LocalPickerMode.FILES)
     }
     var selectedRoot by remember(roots) { mutableStateOf(roots.firstOrNull()) }
     var currentDir by remember(selectedRoot) { mutableStateOf(selectedRoot?.directory) }
     var isLoading by remember { mutableStateOf(false) }
     var entries by remember { mutableStateOf<List<PickerEntry>>(emptyList()) }
-    var cachedMediaFiles by remember(hasPermission) { mutableStateOf<List<PickerEntry>?>(null) }
+    var cachedMediaFiles by remember(hasPermission, hasAllFilesAccess, refreshNonce) {
+        mutableStateOf<List<PickerEntry>?>(null)
+    }
     val selectedUris = remember { mutableStateListOf<Uri>() }
 
-    LaunchedEffect(hasPermission, selectedRoot, currentDir, mode) {
+    LaunchedEffect(hasPermission, hasAllFilesAccess, refreshNonce, selectedRoot, currentDir, mode) {
         isLoading = true
         val (loadedEntries, updatedMediaCache) = withContext(Dispatchers.IO) {
             val mediaFiles = if (mode == LocalPickerMode.FILES) {
@@ -163,9 +223,9 @@ fun LocalFilePickerDialog(
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 760.dp)
-                .fillMaxHeight(0.86f),
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 920.dp)
+                .fillMaxHeight(0.88f),
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 6.dp
@@ -211,208 +271,297 @@ fun LocalFilePickerDialog(
                     }
                 }
 
-                // Storage roots bar
-                if (roots.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        roots.forEach { root ->
-                            val isSelected = selectedRoot == root
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = {
-                                    selectedRoot = root
-                                    currentDir = root.directory
-                                },
-                                label = { Text(root.label) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = when {
-                                            root.isMediaStore -> Icons.Rounded.PermMedia
-                                            root.directory == Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS) -> Icons.Rounded.Folder
-                                            else -> Icons.Rounded.Storage
-                                        },
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
-                            )
-                        }
-                    }
-                }
-
-                // Current path banner
-                if (selectedRoot?.isMediaStore != true && currentDir != null) {
-                    Text(
-                        text = currentDir?.absolutePath.orEmpty(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.medium)
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                // Permission banners (shown only when needed)
+                if (!hasPermission) {
+                    PermissionBanner(
+                        message = stringResource(R.string.local_picker_permission_needed),
+                        buttonText = stringResource(R.string.local_picker_grant_permission),
+                        onClick = { permissionLauncher.launch(requiredPermissions) }
+                    )
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && declaresManageExternalStorage && !hasAllFilesAccess) {
+                    PermissionBanner(
+                        message = stringResource(R.string.local_picker_all_files_access_needed),
+                        buttonText = stringResource(R.string.local_picker_allow_all_files),
+                        onClick = { launchAllFilesAccessSettings(context) }
                     )
                 }
 
-                if (!hasPermission) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.large)
-                            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.local_picker_permission_needed),
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = { permissionLauncher.launch(requiredPermissions) },
-                            shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.medium)
-                        ) {
-                            Text(stringResource(R.string.local_picker_grant_permission))
-                        }
-                    }
-                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
-                if (isLoading) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                } else {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                }
+                // Responsive Explorer Body: 2-pane sidebar on TV/wide screens, top chips on narrow phones
+                BoxWithConstraints(modifier = Modifier.weight(1f)) {
+                    val useSidebar = maxWidth >= 560.dp
 
-                // Directory & File list
-                Box(modifier = Modifier.weight(1f)) {
-                    val parentDir = currentDir?.parentFile
-                    val rootDir = selectedRoot?.directory
-                    val canGoUp = selectedRoot?.isMediaStore != true &&
-                        currentDir != null &&
-                        rootDir != null &&
-                        currentDir?.absolutePath != rootDir.absolutePath &&
-                        parentDir != null &&
-                        parentDir.canRead()
-
-                    if (!isLoading && !canGoUp && entries.isEmpty()) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
+                    val explorerPane: @Composable (Modifier) -> Unit = { paneModifier ->
+                        Column(
+                            modifier = paneModifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = stringResource(R.string.local_picker_empty_dir),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            if (canGoUp && parentDir != null) {
-                                item(key = "__parent__") {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .tvFocusOutline(shape = MaterialTheme.shapes.medium, focusedScale = 1.01f)
-                                            .clip(MaterialTheme.shapes.medium)
-                                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                            .clickable { currentDir = parentDir }
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ArrowUpward,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.local_picker_parent_dir),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                }
+                            // Current path bar
+                            val pathLabel = if (selectedRoot?.isMediaStore == true) {
+                                selectedRoot?.label.orEmpty()
+                            } else {
+                                currentDir?.absolutePath.orEmpty()
                             }
-
-                            items(
-                                items = entries,
-                                key = { it.uri.toString() + "_" + it.isDirectory }
-                            ) { entry ->
-                                val isChecked = !entry.isDirectory && selectedUris.contains(entry.uri)
+                            if (pathLabel.isNotBlank()) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .tvFocusOutline(shape = MaterialTheme.shapes.medium, focusedScale = 1.01f)
                                         .clip(MaterialTheme.shapes.medium)
-                                        .background(
-                                            if (isChecked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                            else MaterialTheme.colorScheme.surfaceContainerLow
-                                        )
-                                        .clickable {
-                                            if (entry.isDirectory && entry.file != null) {
-                                                currentDir = entry.file
-                                            } else if (mode == LocalPickerMode.FILES) {
-                                                if (isChecked) selectedUris.remove(entry.uri)
-                                                else selectedUris.add(entry.uri)
-                                            }
-                                        }
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = if (entry.isDirectory) Icons.Rounded.Folder else Icons.Rounded.InsertDriveFile,
-                                        contentDescription = null,
-                                        tint = if (entry.isDirectory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    Text(
+                                        text = pathLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
                                     )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = entry.name,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = if (entry.isDirectory || isChecked) FontWeight.SemiBold else FontWeight.Normal,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        val detail = buildString {
-                                            if (!entry.isDirectory && entry.sizeBytes > 0L) {
-                                                append(formatBytes(entry.sizeBytes))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = if (entries.size == 1) stringResource(R.string.local_picker_folder_items_one, 1)
+                                        else stringResource(R.string.local_picker_folder_items_many, entries.size),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+
+                            if (isLoading) {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+
+                            val parentDir = currentDir?.parentFile
+                            val rootDir = selectedRoot?.directory
+                            val canGoUp = selectedRoot?.isMediaStore != true &&
+                                currentDir != null &&
+                                rootDir != null &&
+                                currentDir?.absolutePath != rootDir.absolutePath &&
+                                parentDir != null &&
+                                parentDir.canRead()
+
+                            if (!isLoading && !canGoUp && entries.isEmpty()) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.local_picker_empty_dir),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            } else {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (canGoUp && parentDir != null) {
+                                        item(key = "__parent__") {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .tvFocusOutline(shape = MaterialTheme.shapes.medium, focusedScale = 1.01f)
+                                                    .clip(MaterialTheme.shapes.medium)
+                                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                                    .clickable { currentDir = parentDir }
+                                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ArrowUpward,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
+                                                Text(
+                                                    text = stringResource(R.string.local_picker_parent_dir),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
                                             }
-                                            if (!entry.subtitle.isNullOrBlank()) {
-                                                if (isNotEmpty()) append(" • ")
-                                                append(entry.subtitle)
-                                            }
-                                        }
-                                        if (detail.isNotBlank()) {
-                                            Text(
-                                                text = detail,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
                                         }
                                     }
-                                    if (!entry.isDirectory && mode == LocalPickerMode.FILES) {
-                                        Checkbox(
-                                            checked = isChecked,
-                                            onCheckedChange = null
+
+                                    items(
+                                        items = entries,
+                                        key = { it.uri.toString() + "_" + it.isDirectory }
+                                    ) { entry ->
+                                        val isChecked = !entry.isDirectory && selectedUris.contains(entry.uri)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .tvFocusOutline(shape = MaterialTheme.shapes.medium, focusedScale = 1.01f)
+                                                .clip(MaterialTheme.shapes.medium)
+                                                .background(
+                                                    if (isChecked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                                    else MaterialTheme.colorScheme.surfaceContainerLow
+                                                )
+                                                .clickable {
+                                                    if (entry.isDirectory && entry.file != null) {
+                                                        currentDir = entry.file
+                                                    } else if (mode == LocalPickerMode.FILES) {
+                                                        if (isChecked) selectedUris.remove(entry.uri)
+                                                        else selectedUris.add(entry.uri)
+                                                    }
+                                                }
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (entry.isDirectory) Icons.Rounded.Folder else iconForFileName(entry.name),
+                                                contentDescription = null,
+                                                tint = if (entry.isDirectory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = entry.name,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = if (entry.isDirectory || isChecked) FontWeight.SemiBold else FontWeight.Normal,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                val detail = buildString {
+                                                    if (entry.isDirectory && entry.childCount != null) {
+                                                        append(
+                                                            if (entry.childCount == 1) stringResource(R.string.local_picker_folder_items_one, 1)
+                                                            else stringResource(R.string.local_picker_folder_items_many, entry.childCount)
+                                                        )
+                                                    } else {
+                                                        if (entry.sizeBytes > 0L) {
+                                                            append(formatBytes(entry.sizeBytes))
+                                                        }
+                                                        if (!entry.subtitle.isNullOrBlank()) {
+                                                            if (isNotEmpty()) append(" • ")
+                                                            append(entry.subtitle)
+                                                        }
+                                                    }
+                                                }
+                                                if (detail.isNotBlank()) {
+                                                    Text(
+                                                        text = detail,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            if (!entry.isDirectory && mode == LocalPickerMode.FILES) {
+                                                Checkbox(
+                                                    checked = isChecked,
+                                                    onCheckedChange = null
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (useSidebar) {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .width(210.dp)
+                                    .fillMaxHeight(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                item(key = "__sidebar_header__") {
+                                    Text(
+                                        text = stringResource(R.string.local_picker_sidebar_title),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                                items(
+                                    items = roots,
+                                    key = { "${it.kind}_${it.directory?.absolutePath ?: "media"}" }
+                                ) { root ->
+                                    val isSelected = selectedRoot == root
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .tvFocusOutline(shape = MaterialTheme.shapes.medium, focusedScale = 1.02f)
+                                            .clip(MaterialTheme.shapes.medium)
+                                            .background(
+                                                if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                                else MaterialTheme.colorScheme.surfaceContainerLow
+                                            )
+                                            .clickable {
+                                                selectedRoot = root
+                                                currentDir = root.directory
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = iconForRootKind(root.kind),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                            tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = root.label,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
                             }
+
+                            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                            explorerPane(Modifier.weight(1f))
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (roots.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    roots.forEach { root ->
+                                        FilterChip(
+                                            selected = selectedRoot == root,
+                                            onClick = {
+                                                selectedRoot = root
+                                                currentDir = root.directory
+                                            },
+                                            label = { Text(root.label) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = iconForRootKind(root.kind),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            },
+                                            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
+                                        )
+                                    }
+                                }
+                            }
+                            explorerPane(Modifier.weight(1f))
                         }
                     }
                 }
@@ -475,6 +624,59 @@ fun LocalFilePickerDialog(
     }
 }
 
+@Composable
+private fun PermissionBanner(
+    message: String,
+    buttonText: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Button(
+            onClick = onClick,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.medium)
+        ) {
+            Text(buttonText)
+        }
+    }
+}
+
+private fun iconForRootKind(kind: RootKind): ImageVector {
+    return when (kind) {
+        RootKind.INTERNAL -> Icons.Rounded.Storage
+        RootKind.DOWNLOADS -> Icons.Rounded.Download
+        RootKind.DOCUMENTS -> Icons.Rounded.Description
+        RootKind.MOVIES -> Icons.Rounded.Movie
+        RootKind.PICTURES -> Icons.Rounded.Image
+        RootKind.MUSIC -> Icons.Rounded.AudioFile
+        RootKind.EXTERNAL_USB -> Icons.Rounded.Storage
+        RootKind.MEDIA_LIBRARY -> Icons.Rounded.PermMedia
+    }
+}
+
+private fun iconForFileName(name: String): ImageVector {
+    return when (name.substringAfterLast('.', "").lowercase()) {
+        "mp4", "mkv", "avi", "mov", "webm", "m4v" -> Icons.Rounded.VideoFile
+        "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic" -> Icons.Rounded.Image
+        "mp3", "wav", "flac", "aac", "ogg", "m4a" -> Icons.Rounded.AudioFile
+        else -> Icons.Rounded.InsertDriveFile
+    }
+}
+
 private fun requiredStoragePermissions(): Array<String> {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         arrayOf(
@@ -493,25 +695,99 @@ private fun hasAnyStoragePermission(context: Context, permissions: Array<String>
     }
 }
 
+private fun isAllFilesAccessGranted(): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        Environment.isExternalStorageManager()
+    } else {
+        true
+    }
+}
+
+private fun hasDeclaredPermission(context: Context, permission: String): Boolean {
+    return runCatching {
+        val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(
+                context.packageName,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong())
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+        }
+        packageInfo.requestedPermissions?.any { it == permission } == true
+    }.getOrDefault(false)
+}
+
+private fun launchAllFilesAccessSettings(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+    val appSpecific = Intent(
+        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+        Uri.parse("package:${context.packageName}")
+    )
+    safeLaunchPicker(context) {
+        if (appSpecific.resolveActivity(context.packageManager) != null) {
+            context.startActivity(appSpecific)
+        } else {
+            context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+        }
+    }
+}
+
 private fun discoverStorageRoots(context: Context, includeMediaStore: Boolean): List<StorageRoot> {
     val roots = mutableListOf<StorageRoot>()
     val seenPaths = mutableSetOf<String>()
 
-    val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-    if (downloads != null && downloads.exists() && downloads.canRead() && seenPaths.add(downloads.absolutePath)) {
-        roots.add(StorageRoot(context.getString(R.string.local_picker_downloads), downloads))
+    fun addDirRoot(label: String, dir: File?, kind: RootKind) {
+        if (dir != null && dir.exists() && dir.canRead() && seenPaths.add(dir.absolutePath)) {
+            roots.add(StorageRoot(label, dir, kind))
+        }
     }
 
-    if (includeMediaStore) {
-        roots.add(StorageRoot(context.getString(R.string.local_picker_recent_files), directory = null, isMediaStore = true))
+    // Start on Internal Storage so the user sees the full top-level folder tree right away
+    addDirRoot(
+        context.getString(R.string.local_picker_internal_storage),
+        Environment.getExternalStorageDirectory(),
+        RootKind.INTERNAL
+    )
+    addDirRoot(
+        context.getString(R.string.local_picker_downloads),
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+        RootKind.DOWNLOADS
+    )
+    addDirRoot(
+        context.getString(R.string.local_picker_documents),
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
+        RootKind.DOCUMENTS
+    )
+    addDirRoot(
+        context.getString(R.string.local_picker_movies),
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
+        RootKind.MOVIES
+    )
+    addDirRoot(
+        context.getString(R.string.local_picker_pictures),
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+        RootKind.PICTURES
+    )
+    addDirRoot(
+        context.getString(R.string.local_picker_music),
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+        RootKind.MUSIC
+    )
+
+    // Discover mounted USB / SD volumes via StorageManager (API 30+) and /storage/*
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val storageManager = context.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
+        storageManager?.storageVolumes?.forEach { volume ->
+            val dir = volume.directory
+            if (dir != null && !volume.isPrimary && dir.exists() && dir.canRead() && seenPaths.add(dir.absolutePath)) {
+                val label = volume.getDescription(context)?.takeIf { it.isNotBlank() }
+                    ?: "${context.getString(R.string.local_picker_usb_storage)} (${dir.name})"
+                roots.add(StorageRoot(label, dir, RootKind.EXTERNAL_USB))
+            }
+        }
     }
 
-    val primary = Environment.getExternalStorageDirectory()
-    if (primary != null && primary.exists() && primary.canRead() && seenPaths.add(primary.absolutePath)) {
-        roots.add(StorageRoot(context.getString(R.string.local_picker_internal_storage), primary))
-    }
-
-    // Discover mounted USB / SD volumes via app external dirs and /storage/*
     val candidateVolumes = mutableListOf<File>()
     context.getExternalFilesDirs(null).filterNotNull().forEach { appDir ->
         var current: File? = appDir
@@ -528,9 +804,13 @@ private fun discoverStorageRoots(context: Context, includeMediaStore: Boolean): 
         val name = volume.name
         if (name != "emulated" && name != "self" && volume.exists() && volume.isDirectory && volume.canRead()) {
             if (seenPaths.add(volume.absolutePath)) {
-                roots.add(StorageRoot("${context.getString(R.string.local_picker_usb_storage)} ($name)", volume))
+                roots.add(StorageRoot("${context.getString(R.string.local_picker_usb_storage)} ($name)", volume, RootKind.EXTERNAL_USB))
             }
         }
+    }
+
+    if (includeMediaStore) {
+        roots.add(StorageRoot(context.getString(R.string.local_picker_recent_files), directory = null, kind = RootKind.MEDIA_LIBRARY))
     }
 
     return roots
@@ -547,12 +827,16 @@ private fun listDirectoryWithMediaFallback(
         .filter { !it.name.startsWith(".") }
         .filter { it.isDirectory || (!directoriesOnly && it.isFile) }
         .map { file ->
+            val childCount = if (file.isDirectory) {
+                file.listFiles()?.count { !it.name.startsWith(".") }
+            } else null
             PickerEntry(
                 name = file.name,
                 uri = Uri.fromFile(file),
                 file = file,
                 isDirectory = file.isDirectory,
-                sizeBytes = if (file.isFile) file.length() else 0L
+                sizeBytes = if (file.isFile) file.length() else 0L,
+                childCount = childCount
             )
         }
 
@@ -560,8 +844,6 @@ private fun listDirectoryWithMediaFallback(
         return directChildren.sortedBy { it.name.lowercase() }
     }
 
-    // On Android 10+ scoped storage, File.listFiles() may omit non-owned/media files in shared folders;
-    // merge cached MediaStore items located in this directory so everything accessible appears together.
     val existingNames = directChildren.mapTo(mutableSetOf()) { it.name.lowercase() }
     val targetPath = directory.absolutePath.trimEnd('/')
     val primaryRoot = Environment.getExternalStorageDirectory()?.absolutePath?.trimEnd('/').orEmpty()
@@ -603,7 +885,7 @@ private fun queryAllMediaStoreFiles(context: Context): List<PickerEntry> {
     }
 
     for (collection in collections) {
-        if (results.size >= 300) break
+        if (results.size >= 400) break
         queryCollection(context, collection, results, seenKeys)
     }
     return results
@@ -641,7 +923,7 @@ private fun queryCollection(
 
             val primaryRoot = Environment.getExternalStorageDirectory()?.absolutePath?.trimEnd('/').orEmpty()
 
-            while (cursor.moveToNext() && out.size < 300) {
+            while (cursor.moveToNext() && out.size < 400) {
                 if (idCol < 0) continue
                 val id = cursor.getLong(idCol)
                 val rawData = if (dataCol >= 0) cursor.getString(dataCol) else null
@@ -653,7 +935,6 @@ private fun queryCollection(
 
                 val mime = if (mimeCol >= 0) cursor.getString(mimeCol) else null
                 val size = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol).coerceAtLeast(0L) else 0L
-                // Skip directory placeholders inside MediaStore.Files
                 if (mime.isNullOrBlank() && size == 0L) continue
 
                 val relPath = when {
