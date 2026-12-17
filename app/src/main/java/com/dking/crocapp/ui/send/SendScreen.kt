@@ -134,6 +134,8 @@ import com.dking.crocapp.R
 import com.dking.crocapp.croc.CrocEngine
 import com.dking.crocapp.croc.CrocTransferState
 import com.dking.crocapp.ui.components.EngineBadge
+import com.dking.crocapp.ui.components.LocalFilePickerDialog
+import com.dking.crocapp.ui.components.LocalPickerMode
 import com.dking.crocapp.ui.components.QrCodeExpandedDialog
 import com.dking.crocapp.ui.components.QrCodeImage
 import com.dking.crocapp.util.QrCodeParser
@@ -141,6 +143,7 @@ import com.dking.crocapp.ui.components.TransferProgressCard
 import com.dking.crocapp.ui.components.formatBytes
 import com.dking.crocapp.ui.components.generateQrCodeBitmap
 import com.dking.crocapp.ui.components.progressBorder
+import com.dking.crocapp.ui.util.hasRealDocumentPicker
 import com.dking.crocapp.ui.util.safeLaunchPicker
 import com.dking.crocapp.ui.util.tvFocusOutline
 import java.io.File
@@ -162,6 +165,8 @@ fun SendScreen(
     var showQrCode by remember { mutableStateOf(false) }
     var hideCodePhrase by remember { mutableStateOf(true) }
     var showAllFiles by remember { mutableStateOf(false) }
+    var showLocalFilePicker by remember { mutableStateOf(false) }
+    var showLocalFolderPicker by remember { mutableStateOf(false) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -177,6 +182,30 @@ fun SendScreen(
         if (uri != null) {
             viewModel.addFolder(uri)
         }
+    }
+
+    if (showLocalFilePicker) {
+        LocalFilePickerDialog(
+            mode = LocalPickerMode.FILES,
+            onDismissRequest = { showLocalFilePicker = false },
+            onFilesSelected = { uris ->
+                showLocalFilePicker = false
+                if (uris.isNotEmpty()) {
+                    viewModel.addFiles(uris)
+                }
+            }
+        )
+    }
+
+    if (showLocalFolderPicker) {
+        LocalFilePickerDialog(
+            mode = LocalPickerMode.FOLDER,
+            onDismissRequest = { showLocalFolderPicker = false },
+            onFolderSelected = { folder ->
+                showLocalFolderPicker = false
+                viewModel.addLocalFolder(folder)
+            }
+        )
     }
 
     val isTransferActive = uiState.transferState is CrocTransferState.Preparing ||
@@ -404,8 +433,12 @@ fun SendScreen(
                         ) {
                             FilledTonalButton(
                                 onClick = {
-                                    safeLaunchPicker(context) {
-                                        filePickerLauncher.launch(arrayOf("*/*"))
+                                    if (hasRealDocumentPicker(context, isTree = false)) {
+                                        safeLaunchPicker(context) {
+                                            filePickerLauncher.launch(arrayOf("*/*"))
+                                        }
+                                    } else {
+                                        showLocalFilePicker = true
                                     }
                                 },
                                 enabled = !isTransferActive,
@@ -526,8 +559,12 @@ fun SendScreen(
                         ) {
                             FilledTonalButton(
                                 onClick = {
-                                    safeLaunchPicker(context) {
-                                        folderPickerLauncher.launch(null)
+                                    if (hasRealDocumentPicker(context, isTree = true)) {
+                                        safeLaunchPicker(context) {
+                                            folderPickerLauncher.launch(null)
+                                        }
+                                    } else {
+                                        showLocalFolderPicker = true
                                     }
                                 },
                                 enabled = !isTransferActive,
@@ -1150,7 +1187,8 @@ private fun SavedCodeChipWithActions(
                 },
                 leadingIcon = {
                     Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
+                },
+                modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.01f)
             )
             androidx.compose.material3.DropdownMenuItem(
                 text = { Text(stringResource(R.string.action_copy)) },
@@ -1160,7 +1198,8 @@ private fun SavedCodeChipWithActions(
                 },
                 leadingIcon = {
                     Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
+                },
+                modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.01f)
             )
             androidx.compose.material3.DropdownMenuItem(
                 text = { Text(stringResource(R.string.action_share)) },
@@ -1170,7 +1209,8 @@ private fun SavedCodeChipWithActions(
                 },
                 leadingIcon = {
                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
+                },
+                modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.01f)
             )
             androidx.compose.material3.DropdownMenuItem(
                 text = { Text(stringResource(R.string.send_share_qr)) },
@@ -1180,7 +1220,8 @@ private fun SavedCodeChipWithActions(
                 },
                 leadingIcon = {
                     Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
+                },
+                modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.01f)
             )
         }
     }

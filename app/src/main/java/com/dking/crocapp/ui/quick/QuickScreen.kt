@@ -101,12 +101,15 @@ import com.dking.crocapp.ui.components.CrocVerificationDialog
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dking.crocapp.R
 import com.dking.crocapp.croc.CrocTransferState
+import com.dking.crocapp.ui.components.LocalFilePickerDialog
+import com.dking.crocapp.ui.components.LocalPickerMode
 import com.dking.crocapp.ui.components.QrCodeImage
 import com.dking.crocapp.util.QrCodeParser
 import com.dking.crocapp.ui.components.formatBytes
 import com.dking.crocapp.ui.receive.ReceivedFile
 import com.dking.crocapp.ui.receive.openReceivedFile
 import com.dking.crocapp.ui.receive.shareReceivedFile
+import com.dking.crocapp.ui.util.hasRealDocumentPicker
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -124,6 +127,7 @@ fun QuickScreen(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     var showReceiveCodeDialog by remember { mutableStateOf(false) }
+    var showLocalFilePicker by remember { mutableStateOf(false) }
 
     val isTransferActive = uiState.transferState is CrocTransferState.Preparing ||
         uiState.transferState is CrocTransferState.WaitingForPeer ||
@@ -163,6 +167,19 @@ fun QuickScreen(
         )
     }
 
+    if (showLocalFilePicker) {
+        LocalFilePickerDialog(
+            mode = LocalPickerMode.FILES,
+            onDismissRequest = { showLocalFilePicker = false },
+            onFilesSelected = { uris ->
+                showLocalFilePicker = false
+                if (uris.isNotEmpty()) {
+                    viewModel.sendFiles(uris)
+                }
+            }
+        )
+    }
+
     val onSendClick: () -> Unit = {
         if (uiState.quickSendCode.isBlank()) {
             val code = viewModel.ensureQuickSendCode()
@@ -172,8 +189,12 @@ fun QuickScreen(
                 Toast.LENGTH_LONG
             ).show()
         }
-        safeLaunchPicker(context) {
-            filePickerLauncher.launch(arrayOf("*/*"))
+        if (hasRealDocumentPicker(context, isTree = false)) {
+            safeLaunchPicker(context) {
+                filePickerLauncher.launch(arrayOf("*/*"))
+            }
+        } else {
+            showLocalFilePicker = true
         }
     }
     val onClipboardSendClick: () -> Unit = {
@@ -386,7 +407,8 @@ private fun QuickSavedCodesTvButton(
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
-                    }
+                    },
+                    modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.01f)
                 )
             }
         }
@@ -1373,7 +1395,8 @@ private fun QuickActionButtons(
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
-                        }
+                        },
+                        modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.01f)
                     )
                 }
             }

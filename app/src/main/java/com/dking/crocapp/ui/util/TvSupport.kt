@@ -3,6 +3,7 @@ package com.dking.crocapp.ui.util
 import android.app.UiModeManager
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.widget.Toast
@@ -59,6 +60,33 @@ fun rememberIsTvDevice(): Boolean {
 fun rememberHasCamera(): Boolean {
     val context = LocalContext.current
     return remember(context) { hasCameraHardware(context) }
+}
+
+/**
+ * Returns true when the device has a non-stub system document picker (DocumentsUI) for
+ * [Intent.ACTION_OPEN_DOCUMENT] or [Intent.ACTION_OPEN_DOCUMENT_TREE].
+ * Android TV ROMs often ship `com.android.tv.frameworkpackagestubs` which resolves the intent
+ * only to display a "No application to handle this action" toast.
+ */
+fun hasRealDocumentPicker(context: Context, isTree: Boolean): Boolean {
+    val intent = if (isTree) {
+        Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+    } else {
+        Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+    }
+    val matches = context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+    return matches.any { info ->
+        val activityInfo = info.activityInfo ?: return@any false
+        val pkg = activityInfo.packageName.orEmpty()
+        activityInfo.exported &&
+            pkg.isNotBlank() &&
+            pkg != "android" &&
+            pkg != "com.android.tv.frameworkpackagestubs" &&
+            !pkg.contains("stub", ignoreCase = true)
+    }
 }
 
 /**

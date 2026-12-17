@@ -1,6 +1,7 @@
 package com.dking.crocapp.ui.send
 
 import android.app.Application
+import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.documentfile.provider.DocumentFile
@@ -17,12 +18,14 @@ import com.dking.crocapp.data.db.TransferStatus
 import com.dking.crocapp.data.db.TransferType
 import com.dking.crocapp.data.preferences.UserPreferencesRepository
 import com.dking.crocapp.util.StorageCleaner
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
@@ -123,18 +126,27 @@ class SendViewModel(application: Application) : AndroidViewModel(application) {
         val context = getApplication<CrocApp>()
         val newFiles = uris.mapNotNull { uri ->
             try {
-                val cursor = context.contentResolver.query(uri, null, null, null, null)
-                var name = "unknown"
-                var size = 0L
-                cursor?.use {
-                    if (it.moveToFirst()) {
-                        val nameIdx = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        val sizeIdx = it.getColumnIndex(OpenableColumns.SIZE)
-                        if (nameIdx >= 0) name = it.getString(nameIdx)
-                        if (sizeIdx >= 0) size = it.getLong(sizeIdx)
+                if (uri.scheme == ContentResolver.SCHEME_FILE) {
+                    val file = uri.path?.let(::File) ?: return@mapNotNull null
+                    SelectedFile(
+                        uri = uri,
+                        name = file.name.ifBlank { "unknown" },
+                        size = file.length().coerceAtLeast(0L)
+                    )
+                } else {
+                    val cursor = context.contentResolver.query(uri, null, null, null, null)
+                    var name = "unknown"
+                    var size = 0L
+                    cursor?.use {
+                        if (it.moveToFirst()) {
+                            val nameIdx = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            val sizeIdx = it.getColumnIndex(OpenableColumns.SIZE)
+                            if (nameIdx >= 0) name = it.getString(nameIdx)
+                            if (sizeIdx >= 0) size = it.getLong(sizeIdx)
+                        }
                     }
+                    SelectedFile(uri = uri, name = name, size = size.coerceAtLeast(0))
                 }
-                SelectedFile(uri = uri, name = name, size = size.coerceAtLeast(0))
             } catch (e: Exception) {
                 null
             }
@@ -222,6 +234,65 @@ class SendViewModel(application: Application) : AndroidViewModel(application) {
                 selectedFolderSize = totalSize,
                 selectedFolderPath = stagingDir.absolutePath
             )
+        }
+    }
+
+    fun addLocalFolder(folder: File) {
+        if (!folder.exists() || !folder.isDirectory) return
+        val context = getApplication<CrocApp>()
+        val folderName = folder.name.ifBlank { "folder" }
+
+        if (_uiState.value.deliveryMode == DeliveryMode.STORE) {
+            val fileList = folder.walkTopDown()
+                .filter { it.isFile }
+                .map { Uri.fromFile(it) }
+                .toList()
+            if (fileList.isNotEmpty()) {
+                addFiles(fileList)
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                // Stage into cache so clearFolder() and StorageCleaner stay isolated from user files.
+                val stagingDir = File(context.cacheDir, "croc-send-folder/$folderName").apply {
+                    deleteRecursively()
+                    mkdirs()
+                }
+                var fileCount = 0
+                var totalSize = 0L
+
+                fun copyLocalTree(srcDir: File, destDir: File) {
+                    srcDir.listFiles()?.forEach { child ->
+                        if (child.isDirectory) {
+                            val subDir = File(destDir, child.name).apply { mkdirs() }
+                            copyLocalTree(child, subDir)
+                        } else if (child.isFile) {
+                            val destFile = File(destDir, child.name)
+                            runCatching {
+                                child.inputStream().use { input ->
+                                    FileOutputStream(destFile).use { output -> input.copyTo(output) }
+                                }
+                                fileCount++
+                                totalSize += destFile.length()
+                            }
+                        }
+                    }
+                }
+
+                copyLocalTree(folder, stagingDir)
+                Triple(stagingDir.absolutePath, fileCount, totalSize)
+            }
+
+            _uiState.update {
+                it.copy(
+                    selectedFolderName = folderName,
+                    selectedFolderFileCount = result.second,
+                    selectedFolderSize = result.third,
+                    selectedFolderPath = result.first
+                )
+            }
         }
     }
 

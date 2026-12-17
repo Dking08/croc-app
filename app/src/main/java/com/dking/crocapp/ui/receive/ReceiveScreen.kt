@@ -97,6 +97,7 @@ import com.dking.crocapp.ui.components.EngineBadge
 import com.dking.crocapp.ui.components.TransferProgressCard
 import com.dking.crocapp.ui.components.formatBytes
 import com.dking.crocapp.ui.components.progressBorder
+import com.dking.crocapp.ui.util.hasRealDocumentPicker
 import com.dking.crocapp.ui.util.rememberHasCamera
 import com.dking.crocapp.ui.util.safeLaunchPicker
 import com.dking.crocapp.ui.util.tvFocusOutline
@@ -438,8 +439,16 @@ fun ReceiveScreen(
                         }
                         OutlinedButton(
                             onClick = {
-                                safeLaunchPicker(context) {
-                                    folderPickerLauncher.launch(null)
+                                if (hasRealDocumentPicker(context, isTree = true)) {
+                                    safeLaunchPicker(context) {
+                                        folderPickerLauncher.launch(null)
+                                    }
+                                } else {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        R.string.folder_picker_unavailable_toast,
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
                                 }
                             },
                             enabled = !isTransferActive,
@@ -794,7 +803,8 @@ private fun SavedCodeChipWithActions(
                 },
                 leadingIcon = {
                     Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
+                },
+                modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.01f)
             )
             androidx.compose.material3.DropdownMenuItem(
                 text = { Text(stringResource(R.string.action_copy)) },
@@ -804,7 +814,8 @@ private fun SavedCodeChipWithActions(
                 },
                 leadingIcon = {
                     Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
+                },
+                modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.01f)
             )
             androidx.compose.material3.DropdownMenuItem(
                 text = { Text(stringResource(R.string.action_share)) },
@@ -814,7 +825,8 @@ private fun SavedCodeChipWithActions(
                 },
                 leadingIcon = {
                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
+                },
+                modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.01f)
             )
         }
     }

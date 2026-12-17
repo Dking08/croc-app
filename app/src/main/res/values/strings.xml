@@ -548,4 +548,17 @@
     <string name="camera_unavailable_toast">No camera is available on this device</string>
     <string name="quick_saved_codes">Saved codes</string>
     <string name="quick_tv_hint">Use the D-pad to pick Send or Receive, or open Saved codes</string>
+    <string name="folder_picker_unavailable_toast">Custom folder picker is unavailable on this device; files save to Downloads/croc-received</string>
+    <string name="local_picker_title_files">Select Files</string>
+    <string name="local_picker_title_folder">Select Folder</string>
+    <string name="local_picker_internal_storage">Internal Storage</string>
+    <string name="local_picker_downloads">Downloads</string>
+    <string name="local_picker_recent_files">All Files (Media)</string>
+    <string name="local_picker_usb_storage">External Storage</string>
+    <string name="local_picker_parent_dir">.. (Up)</string>
+    <string name="local_picker_empty_dir">No accessible files found here</string>
+    <string name="local_picker_permission_needed">Storage permission is needed to browse files on this device</string>
+    <string name="local_picker_grant_permission">Grant Permission</string>
+    <string name="local_picker_use_this_folder">Use This Folder</string>
+    <string name="local_picker_confirm_files">Select (%1$d)</string>
 </resources>
