@@ -304,6 +304,12 @@ fun GuideScreen(
                     title = stringResource(R.string.guide_sec_quick_retry_title),
                     description = stringResource(R.string.guide_sec_quick_retry_desc)
                 )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                GuideItem(
+                    icon = Icons.Rounded.Download,
+                    title = stringResource(R.string.guide_sec_quick_saved_title),
+                    description = stringResource(R.string.guide_sec_quick_saved_desc)
+                )
             }
 
             // ═══════════════════════════════════════════════════════════

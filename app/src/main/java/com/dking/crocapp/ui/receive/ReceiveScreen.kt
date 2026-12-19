@@ -59,6 +59,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
@@ -180,6 +181,7 @@ fun ReceiveScreen(
                 title = {
                     Text(
                         stringResource(R.string.nav_receive),
+                        style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
                 },
@@ -226,14 +228,15 @@ fun ReceiveScreen(
                             contentDescription = null
                         )
                     },
-                    text = { Text(fabLabel, fontWeight = FontWeight.SemiBold) },
+                    text = { Text(fabLabel, fontWeight = FontWeight.Bold) },
                     containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                     contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                     elevation = FloatingActionButtonDefaults.elevation(
-                        defaultElevation = 3.dp
+                        defaultElevation = 2.dp
                     ),
                     expanded = canReceive || isLegacyFallback,
-                    modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large)
+                    shape = CircleShape,
+                    modifier = Modifier.tvFocusOutline(shape = CircleShape)
                 )
             }
         }
@@ -257,20 +260,20 @@ fun ReceiveScreen(
                             Modifier.progressBorder(
                                 progress = animatedBorderProgress,
                                 color = borderColor,
-                                cornerRadius = 28.dp
+                                cornerRadius = 22.dp
                             )
                         } else if (highlightCodeInput && uiState.codePhrase.isBlank()) {
                             Modifier.border(
                                 width = 2.dp,
                                 color = MaterialTheme.colorScheme.error,
-                                shape = MaterialTheme.shapes.extraLarge
+                                shape = MaterialTheme.shapes.large
                             )
                         } else Modifier
                     ),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
-                shape = MaterialTheme.shapes.extraLarge
+                shape = MaterialTheme.shapes.large
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -400,40 +403,31 @@ fun ReceiveScreen(
                         )
                     }
 
-                    // Action chips
+                    // Action pills (borderless tonal chips)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         maxLines = 2
                     ) {
                         if (hasCamera) {
-                            AssistChip(
-                                onClick = onOpenScanner,
+                            ReceiveTonalActionPill(
+                                icon = Icons.Rounded.QrCodeScanner,
+                                label = stringResource(R.string.action_scan_qr),
                                 enabled = !isTransferActive,
-                                label = { Text(stringResource(R.string.action_scan_qr)) },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                                },
-                                modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
+                                onClick = onOpenScanner
                             )
                         }
-                        AssistChip(
-                            onClick = { viewModel.saveCurrentCode() },
+                        ReceiveTonalActionPill(
+                            icon = Icons.Rounded.Save,
+                            label = stringResource(R.string.action_save),
                             enabled = !isTransferActive && uiState.codePhrase.isNotBlank(),
-                            label = { Text(stringResource(R.string.action_save)) },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                            },
-                            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
+                            onClick = { viewModel.saveCurrentCode() }
                         )
-                        AssistChip(
-                            onClick = { viewModel.resetTransfer() },
+                        ReceiveTonalActionPill(
+                            icon = Icons.Rounded.RestartAlt,
+                            label = stringResource(R.string.action_clear),
                             enabled = !isTransferActive && (uiState.codePhrase.isNotBlank() || uiState.receivedFiles.isNotEmpty()),
-                            label = { Text(stringResource(R.string.action_clear)) },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                            },
-                            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
+                            onClick = { viewModel.resetTransfer() }
                         )
                     }
 
@@ -441,17 +435,17 @@ fun ReceiveScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.large)
-                            .background(MaterialTheme.colorScheme.surface)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .clip(MaterialTheme.shapes.medium)
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
                             Icons.Rounded.FolderOpen,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = MaterialTheme.colorScheme.tertiary
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -463,7 +457,7 @@ fun ReceiveScreen(
                             Text(
                                 text = uiState.receiveLocationLabel,
                                 style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -482,7 +476,7 @@ fun ReceiveScreen(
                                 )
                             }
                         }
-                        OutlinedButton(
+                        Surface(
                             onClick = {
                                 if (hasRealDocumentPicker(context, isTree = true)) {
                                     safeLaunchPicker(context) {
@@ -497,16 +491,23 @@ fun ReceiveScreen(
                                 }
                             },
                             enabled = !isTransferActive,
-                            shape = MaterialTheme.shapes.medium,
+                            shape = CircleShape,
+                            color = if (!isTransferActive) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
                             modifier = Modifier
-                                .height(32.dp)
-                                .tvFocusOutline(shape = MaterialTheme.shapes.medium),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                                .height(34.dp)
+                                .tvFocusOutline(shape = CircleShape)
                         ) {
-                            Text(
-                                text = stringResource(R.string.receive_change_location),
-                                style = MaterialTheme.typography.labelSmall
-                            )
+                            Box(
+                                modifier = Modifier.padding(horizontal = 13.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.receive_change_location),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
+                            }
                         }
                     }
 
@@ -565,14 +566,18 @@ fun ReceiveScreen(
                         activeEngine = uiState.activeEngine
                     )
                     if (isTransferFinished) {
-                        OutlinedButton(
+                        androidx.compose.material3.FilledTonalButton(
                             onClick = { viewModel.dismissTransferResult() },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .tvFocusOutline(shape = MaterialTheme.shapes.large),
-                            shape = MaterialTheme.shapes.large
+                                .height(46.dp)
+                                .tvFocusOutline(shape = CircleShape),
+                            shape = CircleShape
                         ) {
-                            Text(stringResource(R.string.action_dismiss))
+                            Text(
+                                text = stringResource(R.string.action_dismiss),
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }
@@ -585,7 +590,7 @@ fun ReceiveScreen(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                     ),
-                    shape = MaterialTheme.shapes.extraLarge
+                    shape = MaterialTheme.shapes.large
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -872,6 +877,46 @@ private fun SavedCodeChipWithActions(
                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                 },
                 modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.01f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReceiveTonalActionPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val bg = if (enabled) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
+    val fg = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+    androidx.compose.material3.Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = bg,
+        contentColor = fg,
+        modifier = Modifier
+            .height(38.dp)
+            .tvFocusOutline(shape = CircleShape, focusedScale = 1.04f)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = if (enabled) MaterialTheme.colorScheme.tertiary else fg
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
             )
         }
     }

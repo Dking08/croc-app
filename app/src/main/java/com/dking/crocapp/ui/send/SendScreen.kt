@@ -254,6 +254,7 @@ fun SendScreen(
                 title = {
                     Text(
                         stringResource(R.string.nav_send),
+                        style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
                 },
@@ -303,14 +304,15 @@ fun SendScreen(
                             contentDescription = null
                         )
                     },
-                    text = { Text(fabLabel, fontWeight = FontWeight.SemiBold) },
+                    text = { Text(fabLabel, fontWeight = FontWeight.Bold) },
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     elevation = FloatingActionButtonDefaults.elevation(
-                        defaultElevation = 3.dp
+                        defaultElevation = 2.dp
                     ),
                     expanded = canSend || isLegacyFallback || isStoreCompleted,
-                    modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large)
+                    shape = CircleShape,
+                    modifier = Modifier.tvFocusOutline(shape = CircleShape)
                 )
             }
         }
@@ -326,60 +328,60 @@ fun SendScreen(
             Spacer(modifier = Modifier.height(2.dp))
 
             // Mode Toggle: Files / Folder / Text (Store mode only supports Files & Text)
-            if (uiState.isStoreMode) {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        onClick = { viewModel.setSendMode(SendMode.FILES) },
-                        selected = uiState.sendMode == SendMode.FILES,
-                        icon = {
-                            Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
-                    ) {
-                        Text(stringResource(R.string.send_mode_files))
-                    }
-                    SegmentedButton(
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        onClick = { viewModel.setSendMode(SendMode.TEXT) },
-                        selected = uiState.sendMode == SendMode.TEXT,
-                        icon = {
-                            Icon(Icons.Outlined.TextFields, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
-                    ) {
-                        Text(stringResource(R.string.send_mode_text))
-                    }
-                }
+            val modeOptions = if (uiState.isStoreMode) {
+                listOf(
+                    Triple(SendMode.FILES, stringResource(R.string.send_mode_files), Icons.Rounded.AttachFile),
+                    Triple(SendMode.TEXT, stringResource(R.string.send_mode_text), Icons.Outlined.TextFields)
+                )
             } else {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
-                        onClick = { viewModel.setSendMode(SendMode.FILES) },
-                        selected = uiState.sendMode == SendMode.FILES,
-                        icon = {
-                            Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                listOf(
+                    Triple(SendMode.FILES, stringResource(R.string.send_mode_files), Icons.Rounded.AttachFile),
+                    Triple(SendMode.FOLDER, stringResource(R.string.send_mode_folder), Icons.Rounded.FolderOpen),
+                    Triple(SendMode.TEXT, stringResource(R.string.send_mode_text), Icons.Outlined.TextFields)
+                )
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    modeOptions.forEach { (mode, label, icon) ->
+                        val selected = uiState.sendMode == mode
+                        Surface(
+                            onClick = { viewModel.setSendMode(mode) },
+                            shape = CircleShape,
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                            contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .tvFocusOutline(shape = CircleShape, focusedScale = 1.03f)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
-                    ) {
-                        Text(stringResource(R.string.send_mode_files))
-                    }
-                    SegmentedButton(
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                        onClick = { viewModel.setSendMode(SendMode.FOLDER) },
-                        selected = uiState.sendMode == SendMode.FOLDER,
-                        icon = {
-                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
-                    ) {
-                        Text(stringResource(R.string.send_mode_folder))
-                    }
-                    SegmentedButton(
-                        shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-                        onClick = { viewModel.setSendMode(SendMode.TEXT) },
-                        selected = uiState.sendMode == SendMode.TEXT,
-                        icon = {
-                            Icon(Icons.Outlined.TextFields, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
-                    ) {
-                        Text(stringResource(R.string.send_mode_text))
                     }
                 }
             }
@@ -398,14 +400,14 @@ fun SendScreen(
                                 Modifier.progressBorder(
                                     progress = animatedBorderProgress,
                                     color = borderColor,
-                                    cornerRadius = 28.dp
+                                    cornerRadius = 22.dp
                                 )
                             } else Modifier
                         ),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                     ),
-                    shape = MaterialTheme.shapes.extraLarge
+                    shape = MaterialTheme.shapes.large
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -524,14 +526,14 @@ fun SendScreen(
                                 Modifier.progressBorder(
                                     progress = animatedBorderProgress,
                                     color = borderColor,
-                                    cornerRadius = 28.dp
+                                    cornerRadius = 22.dp
                                 )
                             } else Modifier
                         ),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                     ),
-                    shape = MaterialTheme.shapes.extraLarge
+                    shape = MaterialTheme.shapes.large
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -658,7 +660,7 @@ fun SendScreen(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                     ),
-                    shape = MaterialTheme.shapes.extraLarge
+                    shape = MaterialTheme.shapes.large
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -716,14 +718,18 @@ fun SendScreen(
                             activeEngine = uiState.activeEngine
                         )
                         if (isTransferFinished) {
-                            OutlinedButton(
+                            FilledTonalButton(
                                 onClick = { viewModel.dismissTransferResult() },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .tvFocusOutline(shape = MaterialTheme.shapes.large),
-                                shape = MaterialTheme.shapes.large
+                                    .height(46.dp)
+                                    .tvFocusOutline(shape = CircleShape),
+                                shape = CircleShape
                             ) {
-                                Text(stringResource(R.string.action_dismiss))
+                                Text(
+                                    text = stringResource(R.string.action_dismiss),
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
                     }
@@ -745,7 +751,7 @@ fun SendScreen(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                     ),
-                    shape = MaterialTheme.shapes.extraLarge
+                    shape = MaterialTheme.shapes.large
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -848,62 +854,48 @@ fun SendScreen(
                         )
                     }
 
-                    // Action chips
+                    // Action pills (clean borderless tonal chips)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        AssistChip(
-                            onClick = { viewModel.regenerateCode() },
+                        SendTonalActionPill(
+                            icon = Icons.Rounded.Refresh,
+                            label = stringResource(R.string.send_regenerate),
                             enabled = !isTransferActive,
-                            label = { Text(stringResource(R.string.send_regenerate)) },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            },
-                            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
+                            onClick = { viewModel.regenerateCode() }
                         )
-                        AssistChip(
-                            onClick = { viewModel.saveCurrentCode() },
+                        SendTonalActionPill(
+                            icon = Icons.Rounded.Save,
+                            label = stringResource(R.string.action_save),
                             enabled = !isTransferActive && uiState.codePhrase.isNotBlank(),
-                            label = { Text(stringResource(R.string.action_save)) },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                            },
-                            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
+                            onClick = { viewModel.saveCurrentCode() }
                         )
                         if (uiState.defaultCodePhrase.isNotBlank() && uiState.defaultCodePhrase != uiState.codePhrase) {
-                            AssistChip(
-                                onClick = { viewModel.useCodePhrase(uiState.defaultCodePhrase) },
+                            SendTonalActionPill(
+                                icon = Icons.Rounded.Home,
+                                label = stringResource(R.string.action_reset),
                                 enabled = !isTransferActive,
-                                label = { Text(stringResource(R.string.action_reset)) },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.Home, contentDescription = stringResource(R.string.send_use_default_code), modifier = Modifier.size(18.dp))
-                                },
-                                modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
+                                onClick = { viewModel.useCodePhrase(uiState.defaultCodePhrase) }
                             )
                         }
-                        AssistChip(
-                            onClick = { showQrCode = !showQrCode },
+                        SendTonalActionPill(
+                            icon = Icons.Rounded.QrCode2,
+                            label = if (showQrCode) stringResource(R.string.send_hide_qr) else stringResource(R.string.send_qr_code),
                             enabled = uiState.codePhrase.isNotBlank(),
-                            label = { Text(if (showQrCode) stringResource(R.string.send_hide_qr) else stringResource(R.string.send_qr_code)) },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
-                            },
-                            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
+                            selected = showQrCode,
+                            onClick = { showQrCode = !showQrCode }
                         )
-                        AssistChip(
+                        SendTonalActionPill(
+                            icon = Icons.Rounded.Share,
+                            label = stringResource(R.string.send_share_qr),
+                            enabled = uiState.codePhrase.isNotBlank(),
                             onClick = {
                                 shareQrCode(
                                     context = context,
                                     codePhrase = uiState.codePhrase
                                 )
-                            },
-                            enabled = uiState.codePhrase.isNotBlank(),
-                            label = { Text(stringResource(R.string.send_share_qr)) },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                            },
-                            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
+                            }
                         )
                     }
 
@@ -1089,7 +1081,56 @@ fun SendScreen(
             }
 
             // Bottom padding for FAB clearance
-            Spacer(modifier = Modifier.height(80.dp))
+            Spacer(modifier = Modifier.height(96.dp))
+        }
+    }
+}
+
+@Composable
+private fun SendTonalActionPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    enabled: Boolean,
+    selected: Boolean = false,
+    onClick: () -> Unit
+) {
+    val bg = when {
+        !enabled -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
+        selected -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val fg = when {
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+        selected -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = bg,
+        contentColor = fg,
+        modifier = Modifier
+            .height(38.dp)
+            .tvFocusOutline(shape = CircleShape, focusedScale = 1.04f)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = if (enabled && !selected) MaterialTheme.colorScheme.primary else fg
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
         }
     }
 }

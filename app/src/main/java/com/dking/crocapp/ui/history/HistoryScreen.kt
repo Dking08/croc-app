@@ -3,11 +3,10 @@ package com.dking.crocapp.ui.history
 import android.content.Intent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Star
@@ -48,16 +48,18 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,7 +92,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(
     viewModel: HistoryViewModel = viewModel(),
@@ -108,6 +110,7 @@ fun HistoryScreen(
                 title = {
                     Text(
                         stringResource(R.string.nav_history),
+                        style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
                 },
@@ -155,7 +158,7 @@ fun HistoryScreen(
                     }
                 }
             } else {
-                OutlinedTextField(
+                TextField(
                     value = uiState.searchQuery,
                     onValueChange = { viewModel.setSearchQuery(it) },
                     modifier = Modifier.fillMaxWidth(),
@@ -174,58 +177,68 @@ fun HistoryScreen(
                         }
                     } else null,
                     singleLine = true,
-                    shape = MaterialTheme.shapes.extraLarge
+                    shape = CircleShape,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent
+                    )
                 )
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Filter Chips
-            FlowRow(
+            // Single-line horizontal tonal filter pills
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 HistoryFilter.entries.forEach { filter ->
-                    FilterChip(
-                        selected = uiState.filter == filter,
+                    val selected = uiState.filter == filter
+                    Surface(
                         onClick = { viewModel.setFilter(filter) },
-                        modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small),
-                        label = {
+                        shape = CircleShape,
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .height(36.dp)
+                            .tvFocusOutline(shape = CircleShape, focusedScale = 1.04f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            val icon = when (filter) {
+                                HistoryFilter.ALL -> null
+                                HistoryFilter.SENT -> Icons.Rounded.CloudUpload
+                                HistoryFilter.RECEIVED -> Icons.Rounded.Download
+                                HistoryFilter.STORED -> Icons.Rounded.CloudDone
+                                HistoryFilter.FAVORITES -> Icons.Rounded.Star
+                            }
+                            if (icon != null && selected) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
                             Text(
-                                when (filter) {
+                                text = when (filter) {
                                     HistoryFilter.STORED -> stringResource(R.string.store_filter_label)
                                     else -> filter.name.lowercase().replaceFirstChar { it.uppercase() }
-                                }
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
                             )
-                        },
-                        leadingIcon = if (uiState.filter == filter) {
-                            {
-                                when (filter) {
-                                    HistoryFilter.ALL -> null
-                                    HistoryFilter.SENT -> Icon(
-                                        Icons.Rounded.CloudUpload,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    HistoryFilter.RECEIVED -> Icon(
-                                        Icons.Rounded.Download,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    HistoryFilter.STORED -> Icon(
-                                        Icons.Rounded.CloudDone,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    HistoryFilter.FAVORITES -> Icon(
-                                        Icons.Rounded.Star,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        } else null
-                    )
+                        }
+                    }
                 }
             }
 
@@ -466,7 +479,7 @@ private fun CompactHistoryCard(
                     )
                     Text(
                         text = formatBytes(transfer.fileSize),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.outline
                     )
                     Text(
@@ -476,7 +489,7 @@ private fun CompactHistoryCard(
                     )
                     Text(
                         text = formatTimestamp(transfer.timestamp),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.outline
                     )
                 }

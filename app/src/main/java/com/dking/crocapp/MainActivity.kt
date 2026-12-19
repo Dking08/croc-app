@@ -644,7 +644,7 @@ fun CrocApp(
                                 label = {
                                     Text(
                                         text = stringResource(destination.labelRes),
-                                        style = MaterialTheme.typography.labelLarge,
+                                        style = MaterialTheme.typography.labelMedium,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                     )
                                 },

@@ -85,6 +85,10 @@ fun hasRealDocumentPicker(context: Context, isTree: Boolean): Boolean {
         }
     }
     val matches = context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+    if (matches.isEmpty()) {
+        // On phones/tablets, prefer trying the system picker rather than showing the TV file manager fallback.
+        return !isTvDevice(context)
+    }
     return matches.any { info ->
         val activityInfo = info.activityInfo ?: return@any false
         val pkg = activityInfo.packageName.orEmpty()

@@ -41,6 +41,8 @@
     <!-- ════ Quick Screen ════ -->
     <string name="quick_send_label">Send</string>
     <string name="quick_receive_label">Receive</string>
+    <string name="quick_clipboard_label">Clipboard</string>
+    <string name="quick_hero_title">Ready to transfer</string>
     <string name="quick_transfer">Quick transfer</string>
     <string name="quick_info_title">About Quick Transfer</string>
     <string name="quick_info_description">Quick Transfer enables fast, encrypted peer-to-peer file sharing using croc.\n\n• Send instantly sends your clipboard text to anyone with the code.\n• Receive uses a secret code to receive files or text.\n\nAll transfers are end-to-end encrypted. Nothing is stored on any server.</string>
@@ -527,6 +529,8 @@
     <string name="guide_sec_quick_auto_code_desc">On fresh install, tapping Quick Send automatically sets up a secure 3-word secret code for you if none was defined, making Quick Transfer ready in 1 tap without manual setup.</string>
     <string name="guide_sec_quick_retry_title">Quick Retry on Disconnection</string>
     <string name="guide_sec_quick_retry_desc">If a quick transfer fails due to temporary network drop or relay timeout, a Retry button lets you re-establish the connection instantly with the same files.</string>
+    <string name="guide_sec_quick_saved_title">Saved Codes Shortcut</string>
+    <string name="guide_sec_quick_saved_desc">Long-press the Receive button on the Quick tab to pick from your saved secret codes and start receiving immediately.</string>
 
     <string name="guide_sec_crossplatform_title">Cross-Platform &amp; Web Sharing</string>
     <string name="guide_sec_crossplatform_subtitle">Connect across Android, Linux, macOS, Windows, and browsers</string>
