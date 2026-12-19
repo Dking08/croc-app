@@ -3,10 +3,21 @@ package com.dking.crocapp.ui.quick
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -43,14 +54,18 @@ import com.dking.crocapp.ui.util.tvFocusOutline
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.InsertDriveFile
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
@@ -337,67 +352,88 @@ fun QuickScreen(
                     )
                 }
             }
-        } else if (showTransferSection) {
-            TransferStatusSection(
-                state = uiState.transferState,
-                activeEngine = uiState.activeEngine,
-                lastAction = uiState.lastAction,
-                activeCode = uiState.activeCode,
-                sharePreview = uiState.sharePreview,
-                receivedText = uiState.receivedText,
-                receivedFiles = uiState.receivedFiles,
-                receiveLocationLabel = uiState.receiveLocationLabel,
-                isTv = isTv,
-                onCancel = { viewModel.cancelTransfer() },
-                onRetryLegacy = { viewModel.retryWithLegacy() },
-                onRetrySend = { viewModel.retrySend() },
-                onSwitchToLegacy = { viewModel.switchToLegacyForNextReceive() },
-                onDismiss = { viewModel.dismissResult() },
-                onCopyText = { text ->
-                    clipboardManager.setText(AnnotatedString(text))
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-            )
         } else {
-            Box(
+            AnimatedContent(
+                targetState = showTransferSection,
+                transitionSpec = {
+                    if (targetState) {
+                        (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                            slideInVertically(
+                                initialOffsetY = { it / 14 },
+                                animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
+                            ) +
+                            scaleIn(initialScale = 0.97f, animationSpec = tween(260))) togetherWith
+                            (fadeOut(tween(170, easing = FastOutSlowInEasing)) +
+                                scaleOut(targetScale = 0.97f, animationSpec = tween(170)))
+                    } else {
+                        (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                            scaleIn(initialScale = 0.97f, animationSpec = tween(240))) togetherWith
+                            (fadeOut(tween(170, easing = FastOutSlowInEasing)) +
+                                slideOutVertically(targetOffsetY = { it / 16 }, animationSpec = tween(180)))
+                    }
+                },
+                label = "quickModeTransition",
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 24.dp, vertical = 12.dp)
-                        .padding(bottom = 264.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    QuickBrandHeader(isTv = isTv)
-                }
-
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 28.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    QuickActionButtons(
-                        enabled = true,
-                        savedCodes = uiState.savedCodePhrases,
-                        showQrReceive = hasCamera,
-                        primaryFocusRequester = if (isTv) primaryFocusRequester else null,
-                        onSendTap = onSendClick,
-                        onClipboardSendTap = onClipboardSendClick,
-                        onReceiveTap = onReceiveClick,
-                        onReceiveWithCode = { code ->
-                            viewModel.startReceiveWithCode(code)
+            ) { isTransferVisible ->
+                if (isTransferVisible) {
+                    TransferStatusSection(
+                        state = uiState.transferState,
+                        activeEngine = uiState.activeEngine,
+                        lastAction = uiState.lastAction,
+                        activeCode = uiState.activeCode,
+                        sharePreview = uiState.sharePreview,
+                        receivedText = uiState.receivedText,
+                        receivedFiles = uiState.receivedFiles,
+                        receiveLocationLabel = uiState.receiveLocationLabel,
+                        isTv = isTv,
+                        onCancel = { viewModel.cancelTransfer() },
+                        onRetryLegacy = { viewModel.retryWithLegacy() },
+                        onRetrySend = { viewModel.retrySend() },
+                        onSwitchToLegacy = { viewModel.switchToLegacyForNextReceive() },
+                        onDismiss = { viewModel.dismissResult() },
+                        onCopyText = { text ->
+                            clipboardManager.setText(AnnotatedString(text))
                         },
-                        onQrReceiveTap = onQrReceiveClick,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxSize()
                     )
+                } else {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 24.dp, vertical = 12.dp)
+                                .padding(bottom = 264.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            QuickBrandHeader(isTv = isTv)
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 28.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            QuickActionButtons(
+                                enabled = true,
+                                savedCodes = uiState.savedCodePhrases,
+                                showQrReceive = hasCamera,
+                                primaryFocusRequester = if (isTv) primaryFocusRequester else null,
+                                onSendTap = onSendClick,
+                                onClipboardSendTap = onClipboardSendClick,
+                                onReceiveTap = onReceiveClick,
+                                onReceiveWithCode = { code ->
+                                    viewModel.startReceiveWithCode(code)
+                                },
+                                onQrReceiveTap = onQrReceiveClick,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -592,15 +628,199 @@ private fun TransferStatusSection(
             }
 
             // Zone 2: Center Hero Stage tailored to the real live transfer phase
-            when {
-                isSending && isWaitingOrPrep && activeCode.isNotBlank() -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
+            val stageKey = when {
+                isSending && isWaitingOrPrep && activeCode.isNotBlank() -> "SEND_WAITING"
+                isTransferring -> "TRANSFERRING"
+                !isSending && isWaitingOrPrep -> "RECEIVE_WAITING"
+                isCompleted -> "COMPLETED"
+                isError -> "ERROR"
+                else -> "OTHER"
+            }
+
+            AnimatedContent(
+                targetState = stageKey,
+                transitionSpec = {
+                    (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                        scaleIn(initialScale = 0.97f, animationSpec = tween(260))) togetherWith
+                        (fadeOut(tween(160, easing = FastOutSlowInEasing)) +
+                            scaleOut(targetScale = 0.98f, animationSpec = tween(160)))
+                },
+                label = "transferStage",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize()
+            ) { stage ->
+                when (stage) {
+                    "SEND_WAITING" -> {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.large,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    QrCodeImage(
+                                        data = QrCodeParser.receiveDeepLink(activeCode),
+                                        size = if (isTv) 156.dp else 184.dp,
+                                        padding = 8.dp
+                                    )
+                                    Surface(
+                                        onClick = {
+                                            onCopyText(activeCode)
+                                            Toast.makeText(context, R.string.qr_code_copied, Toast.LENGTH_SHORT).show()
+                                        },
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.04f)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Text(
+                                                text = activeCode,
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontFamily = FontFamily.Monospace
+                                                ),
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Rounded.ContentCopy,
+                                                contentDescription = stringResource(R.string.action_copy),
+                                                modifier = Modifier.size(16.dp),
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                    WavyLinearProgressIndicator(
+                                        progress = null,
+                                        color = accentColor,
+                                        strokeWidth = 3.5.dp,
+                                        amplitude = 2.5.dp
+                                    )
+                                }
+                            }
+
+                            if (sharePreview.isNotEmpty()) {
+                                QuickManifestList(
+                                    items = sharePreview,
+                                    emptyLabel = "",
+                                    isClipboard = lastAction == "clipboard"
+                                )
+                            }
+                        }
+                    }
+
+                    "TRANSFERRING" -> {
+                        val txState = state as? CrocTransferState.Transferring
+                        if (txState != null) {
+                            val animatedProgress by animateFloatAsState(
+                                targetValue = txState.progress,
+                                animationSpec = spring(stiffness = Spring.StiffnessLow),
+                                label = "heroRingProgress"
+                            )
+
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(18.dp)
+                            ) {
+                                Spacer(modifier = Modifier.height(4.dp))
+
+                                ExpressiveCircularProgressGauge(
+                                    progress = animatedProgress,
+                                    size = if (isTv) 152.dp else 184.dp,
+                                    color = accentColor,
+                                    strokeWidth = 9.dp,
+                                    waveAmplitude = 3.5.dp
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            text = "${txState.progressPercent}%",
+                                            style = MaterialTheme.typography.displaySmall.copy(
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (txState.totalFiles > 1) {
+                                            Text(
+                                                text = "${txState.currentFile} / ${txState.totalFiles}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = txState.fileName.ifBlank { "Transferring..." },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Text(
+                                        text = "${formatBytes(txState.bytesTransferred)} of ${formatBytes(txState.totalBytes)}",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    QuickMetricTile(
+                                        label = "Transferred",
+                                        value = "${formatBytes(txState.bytesTransferred)} / ${formatBytes(txState.totalBytes)}",
+                                        modifier = Modifier.weight(1.25f)
+                                    )
+                                    QuickMetricTile(
+                                        label = "Speed",
+                                        value = formatSpeed(txState.speedBytesPerSec),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    QuickMetricTile(
+                                        label = "ETA",
+                                        value = formatEta(txState.etaSeconds),
+                                        modifier = Modifier.weight(0.7f)
+                                    )
+                                }
+
+                                if (isSending && sharePreview.isNotEmpty()) {
+                                    QuickManifestList(
+                                        items = sharePreview,
+                                        emptyLabel = "",
+                                        isClipboard = lastAction == "clipboard"
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    "RECEIVE_WAITING" -> {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.large,
@@ -609,260 +829,123 @@ private fun TransferStatusSection(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                                    .padding(20.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                                verticalArrangement = Arrangement.spacedBy(20.dp)
                             ) {
-                                QrCodeImage(
-                                    data = QrCodeParser.receiveDeepLink(activeCode),
-                                    size = if (isTv) 156.dp else 188.dp,
-                                    padding = 8.dp
-                                )
-                                Surface(
-                                    onClick = {
-                                        onCopyText(activeCode)
-                                        Toast.makeText(context, R.string.qr_code_copied, Toast.LENGTH_SHORT).show()
-                                    },
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.04f)
+                                Box(
+                                    modifier = Modifier
+                                        .size(84.dp)
+                                        .clip(CircleShape)
+                                        .background(accentContainer),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Text(
-                                            text = activeCode,
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                fontFamily = FontFamily.Monospace
-                                            ),
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        )
-                                        Icon(
-                                            imageVector = Icons.Rounded.ContentCopy,
-                                            contentDescription = stringResource(R.string.action_copy),
-                                            modifier = Modifier.size(16.dp),
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = null,
+                                        tint = accentColor,
+                                        modifier = Modifier.size(38.dp)
+                                    )
                                 }
+
                                 WavyLinearProgressIndicator(
                                     progress = null,
                                     color = accentColor,
                                     strokeWidth = 3.5.dp,
                                     amplitude = 2.5.dp
                                 )
-                            }
-                        }
 
-                        if (sharePreview.isNotEmpty()) {
-                            QuickManifestList(items = sharePreview, emptyLabel = "")
-                        }
-                    }
-                }
-
-                isTransferring -> {
-                    val txState = state as CrocTransferState.Transferring
-                    val animatedProgress by animateFloatAsState(
-                        targetValue = txState.progress,
-                        animationSpec = spring(stiffness = Spring.StiffnessLow),
-                        label = "heroRingProgress"
-                    )
-
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(20.dp)
-                    ) {
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        ExpressiveCircularProgressGauge(
-                            progress = animatedProgress,
-                            size = if (isTv) 152.dp else 184.dp,
-                            color = accentColor,
-                            strokeWidth = 9.dp,
-                            waveAmplitude = 3.5.dp
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = "${txState.progressPercent}%",
-                                    style = MaterialTheme.typography.displaySmall.copy(
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                if (txState.totalFiles > 1) {
-                                    Text(
-                                        text = "${txState.currentFile} / ${txState.totalFiles}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    QuickMetricTile(
+                                        label = "Secret code",
+                                        value = activeCode.ifBlank { "Waiting" },
+                                        monospace = activeCode.isNotBlank(),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    QuickMetricTile(
+                                        label = "Save to",
+                                        value = shortFolder,
+                                        leadingIcon = Icons.Rounded.Folder,
+                                        modifier = Modifier.weight(1f)
                                     )
                                 }
                             }
                         }
-
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = txState.fileName.ifBlank { "Transferring..." },
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center
-                            )
-                            Text(
-                                text = "${formatBytes(txState.bytesTransferred)} of ${formatBytes(txState.totalBytes)}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            QuickMetricTile(
-                                label = "Transferred",
-                                value = "${formatBytes(txState.bytesTransferred)} / ${formatBytes(txState.totalBytes)}",
-                                modifier = Modifier.weight(1.25f)
-                            )
-                            QuickMetricTile(
-                                label = "Speed",
-                                value = formatSpeed(txState.speedBytesPerSec),
-                                modifier = Modifier.weight(1f)
-                            )
-                            QuickMetricTile(
-                                label = "ETA",
-                                value = formatEta(txState.etaSeconds),
-                                modifier = Modifier.weight(0.7f)
-                            )
-                        }
-
-                        if (isSending && sharePreview.isNotEmpty()) {
-                            QuickManifestList(items = sharePreview, emptyLabel = "")
-                        }
                     }
-                }
 
-                !isSending && isWaitingOrPrep -> {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(20.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(84.dp)
-                                    .clip(CircleShape)
-                                    .background(accentContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Download,
-                                    contentDescription = null,
-                                    tint = accentColor,
-                                    modifier = Modifier.size(38.dp)
-                                )
+                    "COMPLETED" -> {
+                        val doneState = state as? CrocTransferState.Completed
+                        if (doneState != null) {
+                            val fileCount = if (!isSending && receivedFiles.isNotEmpty()) receivedFiles.size else doneState.fileCount
+                            val summaryDetail = when {
+                                isSending -> "${doneState.fileCount} item${if (doneState.fileCount == 1) "" else "s"} • ${formatBytes(doneState.totalBytes)}"
+                                doneState.receivedText != null -> "Text payload • ${formatBytes(doneState.totalBytes)}"
+                                else -> "$fileCount file${if (fileCount == 1) "" else "s"} • ${formatBytes(doneState.totalBytes)} • $shortFolder"
                             }
 
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = MaterialTheme.shapes.large,
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(18.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        QuickCompletedBanner(
+                                            title = quickTransferTitle(state, isSending = isSending),
+                                            detail = summaryDetail,
+                                            accentColor = accentColor,
+                                            accentContainer = accentContainer
+                                        )
+                                    }
+                                }
+
+                                if (isSending && sharePreview.isNotEmpty()) {
+                                    QuickManifestList(
+                                        items = sharePreview,
+                                        emptyLabel = "",
+                                        isClipboard = lastAction == "clipboard"
+                                    )
+                                }
+                                if (receivedFiles.isNotEmpty()) {
+                                    QuickReceivedFilesCard(receivedFiles = receivedFiles)
+                                }
+                                if (receivedText != null) {
+                                    QuickReceivedTextCard(
+                                        receivedText = receivedText,
+                                        totalBytes = doneState.totalBytes,
+                                        onCopyText = onCopyText
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    "ERROR" -> {
+                        val errState = state as? CrocTransferState.Error
+                        if (errState != null) {
+                            QuickErrorPanel(message = errState.message)
+                        }
+                    }
+
+                    else -> {
+                        if (isWaitingOrPrep) {
                             WavyLinearProgressIndicator(
                                 progress = null,
                                 color = accentColor,
                                 strokeWidth = 3.5.dp,
                                 amplitude = 2.5.dp
                             )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                QuickMetricTile(
-                                    label = "Secret code",
-                                    value = activeCode.ifBlank { "Waiting" },
-                                    monospace = activeCode.isNotBlank(),
-                                    modifier = Modifier.weight(1f)
-                                )
-                                QuickMetricTile(
-                                    label = "Save to",
-                                    value = shortFolder,
-                                    leadingIcon = Icons.Rounded.Folder,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
                         }
                     }
-                }
-
-                isCompleted -> {
-                    val doneState = state as CrocTransferState.Completed
-                    val fileCount = if (!isSending && receivedFiles.isNotEmpty()) receivedFiles.size else doneState.fileCount
-                    val summaryDetail = when {
-                        isSending -> "${doneState.fileCount} item${if (doneState.fileCount == 1) "" else "s"} • ${formatBytes(doneState.totalBytes)}"
-                        doneState.receivedText != null -> "Text payload • ${formatBytes(doneState.totalBytes)}"
-                        else -> "$fileCount file${if (fileCount == 1) "" else "s"} • ${formatBytes(doneState.totalBytes)} • $shortFolder"
-                    }
-
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            QuickCompletedBanner(
-                                title = quickTransferTitle(state, isSending = isSending),
-                                detail = summaryDetail,
-                                accentColor = accentColor,
-                                accentContainer = accentContainer
-                            )
-                        }
-                    }
-
-                    if (isSending && sharePreview.isNotEmpty()) {
-                        QuickManifestList(items = sharePreview, emptyLabel = "")
-                    }
-                    if (receivedFiles.isNotEmpty()) {
-                        QuickReceivedFilesCard(receivedFiles = receivedFiles)
-                    }
-                    if (receivedText != null) {
-                        QuickReceivedTextCard(
-                            receivedText = receivedText,
-                            totalBytes = doneState.totalBytes,
-                            onCopyText = onCopyText
-                        )
-                    }
-                }
-
-                isError -> {
-                    QuickErrorPanel(message = (state as CrocTransferState.Error).message)
-                }
-
-                isWaitingOrPrep -> {
-                    WavyLinearProgressIndicator(
-                        progress = null,
-                        color = accentColor,
-                        strokeWidth = 3.5.dp,
-                        amplitude = 2.5.dp
-                    )
                 }
             }
         }
@@ -1096,7 +1179,8 @@ private fun QuickMetricTile(
 @Composable
 private fun QuickManifestList(
     items: List<QuickSharePreview>,
-    emptyLabel: String
+    emptyLabel: String,
+    isClipboard: Boolean = false
 ) {
     if (items.isEmpty()) {
         if (emptyLabel.isNotBlank()) {
@@ -1105,79 +1189,121 @@ private fun QuickManifestList(
         return
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
-                shape = MaterialTheme.shapes.medium
-            ),
-        verticalArrangement = Arrangement.spacedBy(0.dp)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
-        items.take(4).forEachIndexed { index, item ->
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Rounded.InsertDriveFile,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (item.subtitle.isNotBlank()) {
-                        Text(
-                            text = item.subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                Text(
+                    text = "Sharing",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = if (isClipboard) "Clipboard"
+                    else "${items.size} file${if (items.size == 1) "" else "s"}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.colorScheme.surfaceContainer),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
+                items.take(4).forEachIndexed { index, item ->
+                    val itemIcon = if (isClipboard) {
+                        Icons.Rounded.ContentCopy
+                    } else {
+                        iconForShareName(item.title)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = itemIcon,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (item.subtitle.isNotBlank()) {
+                                Text(
+                                    text = item.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = if (isClipboard) 2 else 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    if (index < minOf(items.size, 4) - 1) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 60.dp, end = 12.dp)
+                                .height(1.dp)
+                                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
                         )
                     }
                 }
-            }
-            if (index < minOf(items.size, 4) - 1) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 58.dp, end = 12.dp)
-                        .height(1.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                )
-            }
-        }
 
-        if (items.size > 4) {
-            Text(
-                text = if (items.size - 4 == 1) stringResource(R.string.quick_more_items_one, items.size - 4)
-                else stringResource(R.string.quick_more_items_many, items.size - 4),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-            )
+                if (items.size > 4) {
+                    Text(
+                        text = if (items.size - 4 == 1) stringResource(R.string.quick_more_items_one, items.size - 4)
+                        else stringResource(R.string.quick_more_items_many, items.size - 4),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
+                }
+            }
         }
+    }
+}
+
+private fun iconForShareName(name: String): ImageVector {
+    return when (name.substringAfterLast('.', "").lowercase()) {
+        "jpg", "jpeg", "png", "gif", "webp", "heic", "bmp" -> Icons.Rounded.Image
+        "mp4", "mkv", "avi", "mov", "webm", "m4v" -> Icons.Rounded.Movie
+        "mp3", "wav", "flac", "aac", "ogg", "m4a" -> Icons.Rounded.AudioFile
+        "txt", "md", "pdf", "doc", "docx", "csv", "json" -> Icons.Rounded.Description
+        else -> Icons.Rounded.InsertDriveFile
     }
 }
 

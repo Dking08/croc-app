@@ -6,13 +6,24 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -48,18 +59,22 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
@@ -90,6 +105,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -322,6 +338,7 @@ fun SendScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
                 .verticalScroll(rememberScrollState())
+                .animateContentSize()
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -353,11 +370,21 @@ fun SendScreen(
                 ) {
                     modeOptions.forEach { (mode, label, icon) ->
                         val selected = uiState.sendMode == mode
+                        val pillBg by animateColorAsState(
+                            targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                            animationSpec = tween(200),
+                            label = "sendModeBg"
+                        )
+                        val pillFg by animateColorAsState(
+                            targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            animationSpec = tween(200),
+                            label = "sendModeFg"
+                        )
                         Surface(
                             onClick = { viewModel.setSendMode(mode) },
                             shape = CircleShape,
-                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                            contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = pillBg,
+                            contentColor = pillFg,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(42.dp)
@@ -386,311 +413,321 @@ fun SendScreen(
                 }
             }
 
-            // ──── File Selection Card — with animated progress border ────
-            AnimatedVisibility(
-                visible = uiState.sendMode == SendMode.FILES,
-                enter = fadeIn() + slideInVertically(),
-                exit = fadeOut() + slideOutVertically()
-            ) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(
-                            if (showFileBorder) {
-                                Modifier.progressBorder(
-                                    progress = animatedBorderProgress,
-                                    color = borderColor,
-                                    cornerRadius = 22.dp
-                                )
-                            } else Modifier
-                        ),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ),
-                    shape = MaterialTheme.shapes.large
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+            // ──── Smooth Mode Content Stage (Files / Folder / Text) ────
+            AnimatedContent(
+                targetState = uiState.sendMode,
+                transitionSpec = {
+                    val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                    (slideInHorizontally(
+                        initialOffsetX = { dir * it / 5 },
+                        animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
+                    ) + fadeIn(tween(200, easing = FastOutSlowInEasing))) togetherWith
+                        (slideOutHorizontally(
+                            targetOffsetX = { -dir * it / 5 },
+                            animationSpec = tween(170, easing = FastOutSlowInEasing)
+                        ) + fadeOut(tween(150)))
+                },
+                label = "sendModeContent"
+            ) { mode ->
+                when (mode) {
+                    SendMode.FILES -> {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (showFileBorder) {
+                                        Modifier.progressBorder(
+                                            progress = animatedBorderProgress,
+                                            color = borderColor,
+                                            cornerRadius = 22.dp
+                                        )
+                                    } else Modifier
+                                ),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            ),
+                            shape = MaterialTheme.shapes.large
                         ) {
-                            Text(
-                                text = stringResource(R.string.send_files_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            if (uiState.selectedFiles.isNotEmpty()) {
-                                Text(
-                                    text = "${uiState.selectedFiles.size} • ${formatBytes(uiState.selectedBytes)}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilledTonalButton(
-                                onClick = {
-                                    if (hasRealDocumentPicker(context, isTree = false)) {
-                                        safeLaunchPicker(context) {
-                                            filePickerLauncher.launch(arrayOf("*/*"))
-                                        }
-                                    } else {
-                                        showLocalFilePicker = true
-                                    }
-                                },
-                                enabled = !isTransferActive,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .tvFocusOutline(shape = MaterialTheme.shapes.large),
-                                shape = MaterialTheme.shapes.large
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (uiState.selectedFiles.isEmpty()) stringResource(R.string.send_pick_files) else stringResource(R.string.send_add_more))
-                            }
-                            if (uiState.selectedFiles.isNotEmpty()) {
-                                OutlinedButton(
-                                    onClick = { viewModel.clearFiles() },
-                                    enabled = !isTransferActive,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .tvFocusOutline(shape = MaterialTheme.shapes.large),
-                                    shape = MaterialTheme.shapes.large
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(stringResource(R.string.action_clear))
-                                }
-                            }
-                        }
-
-                        if (uiState.selectedFiles.isNotEmpty()) {
-                            val filesToShow = if (showAllFiles) uiState.selectedFiles
-                            else uiState.selectedFiles.take(MAX_VISIBLE_FILES)
-
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                filesToShow.forEach { file ->
-                                    CompactFileRow(
-                                        fileName = file.name,
-                                        fileSize = file.size,
-                                        onRemove = if (!isTransferActive) {
-                                            { viewModel.removeFile(file) }
-                                        } else null
+                                    Text(
+                                        text = stringResource(R.string.send_files_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
                                     )
-                                }
-                            }
-
-                            if (uiState.selectedFiles.size > MAX_VISIBLE_FILES) {
-                                val remaining = uiState.selectedFiles.size - MAX_VISIBLE_FILES
-                                AssistChip(
-                                    onClick = { showAllFiles = !showAllFiles },
-                                    label = {
+                                    if (uiState.selectedFiles.isNotEmpty()) {
                                         Text(
-                                            if (showAllFiles) "Show less"
-                                            else "+$remaining more file${if (remaining > 1) "s" else ""}"
+                                            text = "${uiState.selectedFiles.size} • ${formatBytes(uiState.selectedBytes)}",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                )
-                            }
-                        } else {
-                            Text(
-                                text = stringResource(R.string.send_no_files),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            )
-                        }
-                    }
-                }
-            }
+                                }
 
-            // ──── Folder Selection Card ────
-            AnimatedVisibility(
-                visible = uiState.sendMode == SendMode.FOLDER,
-                enter = fadeIn() + slideInVertically(),
-                exit = fadeOut() + slideOutVertically()
-            ) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(
-                            if (showFileBorder && uiState.sendMode == SendMode.FOLDER) {
-                                Modifier.progressBorder(
-                                    progress = animatedBorderProgress,
-                                    color = borderColor,
-                                    cornerRadius = 22.dp
-                                )
-                            } else Modifier
-                        ),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ),
-                    shape = MaterialTheme.shapes.large
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Folder",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            if (uiState.selectedFolderName != null) {
-                                Text(
-                                    text = "${uiState.selectedFolderFileCount} files • ${formatBytes(uiState.selectedFolderSize)}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilledTonalButton(
-                                onClick = {
-                                    if (hasRealDocumentPicker(context, isTree = true)) {
-                                        safeLaunchPicker(context) {
-                                            folderPickerLauncher.launch(null)
-                                        }
-                                    } else {
-                                        showLocalFolderPicker = true
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            if (hasRealDocumentPicker(context, isTree = false)) {
+                                                safeLaunchPicker(context) {
+                                                    filePickerLauncher.launch(arrayOf("*/*"))
+                                                }
+                                            } else {
+                                                showLocalFilePicker = true
+                                            }
+                                        },
+                                        enabled = !isTransferActive,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .tvFocusOutline(shape = CircleShape),
+                                        shape = CircleShape
+                                    ) {
+                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(if (uiState.selectedFiles.isEmpty()) stringResource(R.string.send_pick_files) else stringResource(R.string.send_add_more))
                                     }
-                                },
-                                enabled = !isTransferActive,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .tvFocusOutline(shape = MaterialTheme.shapes.large),
-                                shape = MaterialTheme.shapes.large
-                            ) {
-                                Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (uiState.selectedFolderName == null) "Pick Folder" else "Change")
-                            }
-                            if (uiState.selectedFolderName != null) {
-                                OutlinedButton(
-                                    onClick = { viewModel.clearFolder() },
-                                    enabled = !isTransferActive,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .tvFocusOutline(shape = MaterialTheme.shapes.large),
-                                    shape = MaterialTheme.shapes.large
-                                ) {
-                                    Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(stringResource(R.string.action_clear))
+                                    if (uiState.selectedFiles.isNotEmpty()) {
+                                        OutlinedButton(
+                                            onClick = { viewModel.clearFiles() },
+                                            enabled = !isTransferActive,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .tvFocusOutline(shape = CircleShape),
+                                            shape = CircleShape
+                                        ) {
+                                            Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(stringResource(R.string.action_clear))
+                                        }
+                                    }
                                 }
-                            }
-                        }
 
-                        if (uiState.selectedFolderName != null) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(MaterialTheme.shapes.large)
-                                    .background(MaterialTheme.colorScheme.surface)
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.FolderOpen,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                                Column {
+                                if (uiState.selectedFiles.isNotEmpty()) {
+                                    val filesToShow = if (showAllFiles) uiState.selectedFiles
+                                    else uiState.selectedFiles.take(MAX_VISIBLE_FILES)
+
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        filesToShow.forEach { file ->
+                                            CompactFileRow(
+                                                fileName = file.name,
+                                                fileSize = file.size,
+                                                onRemove = if (!isTransferActive) {
+                                                    { viewModel.removeFile(file) }
+                                                } else null
+                                            )
+                                        }
+                                    }
+
+                                    if (uiState.selectedFiles.size > MAX_VISIBLE_FILES) {
+                                        val remaining = uiState.selectedFiles.size - MAX_VISIBLE_FILES
+                                        AssistChip(
+                                            onClick = { showAllFiles = !showAllFiles },
+                                            label = {
+                                                Text(
+                                                    if (showAllFiles) "Show less"
+                                                    else "+$remaining more file${if (remaining > 1) "s" else ""}"
+                                                )
+                                            }
+                                        )
+                                    }
+                                } else {
                                     Text(
-                                        text = uiState.selectedFolderName ?: "",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${uiState.selectedFolderFileCount} files, ${formatBytes(uiState.selectedFolderSize)}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = stringResource(R.string.send_no_files),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(vertical = 4.dp)
                                     )
                                 }
                             }
-                        } else {
-                            Text(
-                                text = stringResource(R.string.send_no_folder),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            )
                         }
                     }
-                }
-            }
 
-            // ──── Text Input ────
-            AnimatedVisibility(
-                visible = uiState.sendMode == SendMode.TEXT,
-                enter = fadeIn() + slideInVertically(),
-                exit = fadeOut() + slideOutVertically()
-            ) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ),
-                    shape = MaterialTheme.shapes.large
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.send_quick_text),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        if (isTv) {
-                            TvEditableFieldRow(
-                                label = stringResource(R.string.send_quick_text),
-                                value = uiState.textToSend,
-                                placeholder = stringResource(R.string.send_text_placeholder),
-                                enabled = !isTransferActive,
-                                singleLine = false,
-                                onValueConfirm = { viewModel.updateTextToSend(it) }
-                            )
-                        } else {
-                            OutlinedTextField(
-                                value = uiState.textToSend,
-                                onValueChange = { viewModel.updateTextToSend(it) },
-                                placeholder = { Text(stringResource(R.string.send_text_placeholder)) },
-                                modifier = Modifier.fillMaxWidth(),
-                                minLines = 4,
-                                maxLines = 6,
-                                enabled = !isTransferActive,
-                                shape = MaterialTheme.shapes.large
-                            )
+                    SendMode.FOLDER -> {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (showFileBorder && uiState.sendMode == SendMode.FOLDER) {
+                                        Modifier.progressBorder(
+                                            progress = animatedBorderProgress,
+                                            color = borderColor,
+                                            cornerRadius = 22.dp
+                                        )
+                                    } else Modifier
+                                ),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            ),
+                            shape = MaterialTheme.shapes.large
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Folder",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    if (uiState.selectedFolderName != null) {
+                                        Text(
+                                            text = "${uiState.selectedFolderFileCount} files • ${formatBytes(uiState.selectedFolderSize)}",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            if (hasRealDocumentPicker(context, isTree = true)) {
+                                                safeLaunchPicker(context) {
+                                                    folderPickerLauncher.launch(null)
+                                                }
+                                            } else {
+                                                showLocalFolderPicker = true
+                                            }
+                                        },
+                                        enabled = !isTransferActive,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .tvFocusOutline(shape = CircleShape),
+                                        shape = CircleShape
+                                    ) {
+                                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(if (uiState.selectedFolderName == null) "Pick Folder" else "Change")
+                                    }
+                                    if (uiState.selectedFolderName != null) {
+                                        OutlinedButton(
+                                            onClick = { viewModel.clearFolder() },
+                                            enabled = !isTransferActive,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .tvFocusOutline(shape = CircleShape),
+                                            shape = CircleShape
+                                        ) {
+                                            Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(stringResource(R.string.action_clear))
+                                        }
+                                    }
+                                }
+
+                                if (uiState.selectedFolderName != null) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(MaterialTheme.shapes.medium)
+                                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.FolderOpen,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                        Column {
+                                            Text(
+                                                text = uiState.selectedFolderName ?: "",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${uiState.selectedFolderFileCount} files, ${formatBytes(uiState.selectedFolderSize)}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Text(
+                                        text = stringResource(R.string.send_no_folder),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    SendMode.TEXT -> {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            ),
+                            shape = MaterialTheme.shapes.large
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.send_quick_text),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (isTv) {
+                                    TvEditableFieldRow(
+                                        label = stringResource(R.string.send_quick_text),
+                                        value = uiState.textToSend,
+                                        placeholder = stringResource(R.string.send_text_placeholder),
+                                        enabled = !isTransferActive,
+                                        singleLine = false,
+                                        onValueConfirm = { viewModel.updateTextToSend(it) }
+                                    )
+                                } else {
+                                    OutlinedTextField(
+                                        value = uiState.textToSend,
+                                        onValueChange = { viewModel.updateTextToSend(it) },
+                                        placeholder = { Text(stringResource(R.string.send_text_placeholder)) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        minLines = 4,
+                                        maxLines = 6,
+                                        enabled = !isTransferActive,
+                                        shape = MaterialTheme.shapes.medium,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                            focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                                        )
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -827,7 +864,13 @@ fun SendScreen(
                             enabled = !isTransferActive,
                             singleLine = true,
                             placeholder = { Text(stringResource(R.string.send_code_placeholder)) },
-                            shape = MaterialTheme.shapes.large,
+                            shape = MaterialTheme.shapes.medium,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                            ),
                             visualTransformation = if (hideCodePhrase) PasswordVisualTransformation() else VisualTransformation.None,
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
                             trailingIcon = {
@@ -939,7 +982,11 @@ fun SendScreen(
                     }
 
                     // QR Code display
-                    AnimatedVisibility(visible = showQrCode && uiState.codePhrase.isNotBlank()) {
+                    AnimatedVisibility(
+                        visible = showQrCode && uiState.codePhrase.isNotBlank(),
+                        enter = expandVertically(tween(240, easing = FastOutSlowInEasing)) + fadeIn(tween(220)),
+                        exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(160))
+                    ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1141,32 +1188,47 @@ private fun CompactFileRow(
     fileSize: Long,
     onRemove: (() -> Unit)? = null
 ) {
+    val fileIcon = when (fileName.substringAfterLast('.', "").lowercase()) {
+        "jpg", "jpeg", "png", "gif", "webp", "heic", "bmp" -> Icons.Rounded.Image
+        "mp4", "mkv", "avi", "mov", "webm", "m4v" -> Icons.Rounded.Movie
+        "mp3", "wav", "flac", "aac", "ogg", "m4a" -> Icons.Rounded.AudioFile
+        "txt", "md", "pdf", "doc", "docx", "csv", "json" -> Icons.Rounded.Description
+        else -> Icons.Rounded.InsertDriveFile
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
-            .background(MaterialTheme.colorScheme.surface)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(
-            Icons.Rounded.InsertDriveFile,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = fileIcon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = fileName,
                 style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = formatBytes(fileSize),
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -1174,7 +1236,7 @@ private fun CompactFileRow(
             IconButton(
                 onClick = onRemove,
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(30.dp)
                     .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
             ) {
                 Icon(
@@ -1244,13 +1306,12 @@ private fun SavedCodeChipWithActions(
 
     Box {
         Surface(
-            shape = MaterialTheme.shapes.small,
-            color = MaterialTheme.colorScheme.surface,
+            shape = CircleShape,
+            color = if (enabled) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
             contentColor = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (enabled) 0.5f else 0.2f)),
             modifier = Modifier
-                .tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.04f)
-                .clip(MaterialTheme.shapes.small)
+                .tvFocusOutline(shape = CircleShape, focusedScale = 1.04f)
+                .clip(CircleShape)
                 .combinedClickable(
                     enabled = enabled,
                     onClick = onUse,
@@ -1259,10 +1320,11 @@ private fun SavedCodeChipWithActions(
         ) {
             Text(
                 text = code,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
             )
         }
 

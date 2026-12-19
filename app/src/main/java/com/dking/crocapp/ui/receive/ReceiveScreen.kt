@@ -3,6 +3,7 @@ package com.dking.crocapp.ui.receive
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -57,6 +58,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -246,6 +248,7 @@ fun ReceiveScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
                 .verticalScroll(rememberScrollState())
+                .animateContentSize()
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -362,7 +365,13 @@ fun ReceiveScreen(
                             enabled = !isTransferActive,
                             singleLine = true,
                             placeholder = { Text(stringResource(R.string.receive_code_placeholder)) },
-                            shape = MaterialTheme.shapes.large,
+                            shape = MaterialTheme.shapes.medium,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                focusedBorderColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f),
+                                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                            ),
                             visualTransformation = if (hideCodePhrase) PasswordVisualTransformation() else VisualTransformation.None,
                             keyboardOptions = KeyboardOptions(
                                 capitalization = KeyboardCapitalization.None,
@@ -727,7 +736,7 @@ fun ReceiveScreen(
             }
 
             // Bottom padding for FAB clearance
-            Spacer(modifier = Modifier.height(80.dp))
+            Spacer(modifier = Modifier.height(96.dp))
         }
     }
 }
@@ -742,7 +751,7 @@ private fun ReceivedFileRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
-            .background(MaterialTheme.colorScheme.surface)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -750,8 +759,8 @@ private fun ReceivedFileRow(
         Box(
             modifier = Modifier
                 .size(36.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)),
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -765,7 +774,7 @@ private fun ReceivedFileRow(
             Text(
                 text = file.name,
                 style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -777,31 +786,39 @@ private fun ReceivedFileRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        IconButton(
+        Surface(
             onClick = onOpen,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface,
             modifier = Modifier
-                .size(32.dp)
+                .size(34.dp)
                 .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
         ) {
-            Icon(
-                Icons.Rounded.FolderOpen,
-                contentDescription = "Open",
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.Rounded.FolderOpen,
+                    contentDescription = "Open",
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
         }
-        IconButton(
+        Surface(
             onClick = onShare,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface,
             modifier = Modifier
-                .size(32.dp)
+                .size(34.dp)
                 .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
         ) {
-            Icon(
-                Icons.Rounded.Share,
-                contentDescription = "Share",
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.Rounded.Share,
+                    contentDescription = "Share",
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
         }
     }
 }
@@ -819,13 +836,12 @@ private fun SavedCodeChipWithActions(
 
     Box {
         androidx.compose.material3.Surface(
-            shape = MaterialTheme.shapes.small,
-            color = MaterialTheme.colorScheme.surface,
+            shape = CircleShape,
+            color = if (enabled) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
             contentColor = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (enabled) 0.5f else 0.2f)),
             modifier = Modifier
-                .tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.04f)
-                .clip(MaterialTheme.shapes.small)
+                .tvFocusOutline(shape = CircleShape, focusedScale = 1.04f)
+                .clip(CircleShape)
                 .combinedClickable(
                     enabled = enabled,
                     onClick = onUse,
@@ -834,10 +850,11 @@ private fun SavedCodeChipWithActions(
         ) {
             Text(
                 text = code,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
             )
         }
 
