@@ -41,6 +41,8 @@
     <!-- ════ Quick Screen ════ -->
     <string name="quick_send_label">Send</string>
     <string name="quick_receive_label">Receive</string>
+    <string name="quick_clipboard_label">Clipboard</string>
+    <string name="quick_hero_title">Ready to transfer</string>
     <string name="quick_transfer">Quick transfer</string>
     <string name="quick_info_title">About Quick Transfer</string>
     <string name="quick_info_description">Quick Transfer enables fast, encrypted peer-to-peer file sharing using croc.\n\n• Send instantly sends your clipboard text to anyone with the code.\n• Receive uses a secret code to receive files or text.\n\nAll transfers are end-to-end encrypted. Nothing is stored on any server.</string>
@@ -121,6 +123,8 @@
     <string name="send_copy_code">Copy code</string>
     <string name="send_share_code">Share code</string>
     <string name="send_regenerate">Regenerate</string>
+    <string name="send_regenerate_short">Regen</string>
+    <string name="send_qr_short">QR</string>
     <string name="send_again">Send Again</string>
     <string name="send_share_code_subject">croc code</string>
 
@@ -527,6 +531,8 @@
     <string name="guide_sec_quick_auto_code_desc">On fresh install, tapping Quick Send automatically sets up a secure 3-word secret code for you if none was defined, making Quick Transfer ready in 1 tap without manual setup.</string>
     <string name="guide_sec_quick_retry_title">Quick Retry on Disconnection</string>
     <string name="guide_sec_quick_retry_desc">If a quick transfer fails due to temporary network drop or relay timeout, a Retry button lets you re-establish the connection instantly with the same files.</string>
+    <string name="guide_sec_quick_saved_title">Saved Codes Shortcut</string>
+    <string name="guide_sec_quick_saved_desc">Long-press Receive on the Quick tab and slide onto a saved secret code to start receiving immediately.</string>
 
     <string name="guide_sec_crossplatform_title">Cross-Platform &amp; Web Sharing</string>
     <string name="guide_sec_crossplatform_subtitle">Connect across Android, Linux, macOS, Windows, and browsers</string>
@@ -547,6 +553,12 @@
     <string name="picker_unavailable_toast">No file picker is available on this device</string>
     <string name="camera_unavailable_toast">No camera is available on this device</string>
     <string name="quick_saved_codes">Saved codes</string>
+    <string name="quick_saved_slide_hint">Slide or tap to receive</string>
+    <string name="send_delivery_direct_hint">Peer-to-peer live transfer</string>
+    <string name="send_delivery_store_hint">Encrypted temporary cloud pickup</string>
+    <string name="transfer_verify_words_subtitle">Confirm the other device displays these exact words in the same order before connecting.</string>
+    <string name="history_more_files_badge">+%1$d</string>
+    <string name="history_batch_files_count">%1$d files in transfer</string>
     <string name="quick_tv_hint">Use the D-pad to pick Send or Receive, or open Saved codes</string>
     <string name="folder_picker_unavailable_toast">Custom folder picker is unavailable on this device; files save to Downloads/croc-received</string>
     <string name="local_picker_title_files">Select Files</string>

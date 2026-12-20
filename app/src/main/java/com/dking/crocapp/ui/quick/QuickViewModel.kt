@@ -21,6 +21,7 @@ import com.dking.crocapp.ui.receive.ReceivedFile
 import com.dking.crocapp.ui.receive.ReceivedFilePublisher
 import com.dking.crocapp.util.QrCodeParser
 import com.dking.crocapp.util.StorageCleaner
+import com.dking.crocapp.ui.util.resolveTreeFolderLabel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -74,16 +75,8 @@ class QuickViewModel(application: Application) : AndroidViewModel(application) {
         // Load receive location label from preferences
         viewModelScope.launch {
             prefsRepo.preferencesFlow.collect { prefs ->
-                val label = if (prefs.receiveLocationUri.isNotBlank()) {
-                    try {
-                        val uri = android.net.Uri.parse(prefs.receiveLocationUri)
-                        uri.lastPathSegment?.replace(":", "/") ?: "Custom folder"
-                    } catch (_: Exception) {
-                        "Custom folder"
-                    }
-                } else {
-                    "Downloads/croc-received"
-                }
+                val treeUri = prefs.receiveLocationUri.takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it) }
+                val label = resolveTreeFolderLabel(getApplication(), treeUri)
                 _uiState.update { it.copy(receiveLocationLabel = label) }
             }
         }
@@ -120,7 +113,8 @@ class QuickViewModel(application: Application) : AndroidViewModel(application) {
                         val receivedText = state.receivedText
                         val prefs = prefsRepo.preferencesFlow.first()
                         val customUri = prefs.receiveLocationUri.takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it) }
-                        val receivedFiles = if (state.isTextTransfer) {
+                        val isReceiveAction = _uiState.value.lastAction in listOf("receive", "qr")
+                        val receivedFiles = if (!isReceiveAction || state.isTextTransfer) {
                             emptyList()
                         } else {
                             publishReceivedFiles(customUri, prefs.receiveConflictStrategy)
@@ -225,6 +219,8 @@ class QuickViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             crocProcess.reset()
+            currentOutputDir?.deleteRecursively()
+            currentOutputDir = null
             kotlinx.coroutines.delay(50)
 
             val filePaths = copyFilesToInternal(uris)
@@ -273,6 +269,8 @@ class QuickViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             crocProcess.reset()
+            currentOutputDir?.deleteRecursively()
+            currentOutputDir = null
             kotlinx.coroutines.delay(50)
             crocProcess.sendText(text, code, engine = targetEngine)
         }

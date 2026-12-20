@@ -512,4 +512,15 @@
     <string name="receive_input_code_dialog_title">गुप्त कोड दर्ज करें</string>
     <string name="receive_input_code_dialog_desc">प्राप्त करना शुरू करने के लिए प्रेषक का गुप्त कोड वाक्यांश दर्ज करें।</string>
     <string name="receive_input_code_save_default">डिफ़ॉल्ट कोड वाक्यांश के रूप में सहेजें</string>
+    <string name="send_regenerate_short">नया</string>
+    <string name="send_qr_short">QR</string>
+    <string name="quick_saved_codes">सहेजे गए कोड</string>
+    <string name="quick_saved_slide_hint">चुनने के लिए स्लाइड या टैप करें</string>
+    <string name="send_delivery_direct_hint">सीधा पीयर-टू-पीयर ट्रांसफ़र</string>
+    <string name="send_delivery_store_hint">एन्क्रिप्टेड अस्थायी क्लाउड स्टोर</string>
+    <string name="guide_sec_quick_saved_title">सहेजे गए कोड का शॉर्टकट</string>
+    <string name="guide_sec_quick_saved_desc">अपने सहेजे गए गुप्त कोड चुनने और तुरंत प्राप्त करना शुरू करने के लिए क्विक टैब पर प्राप्त करें बटन को दबाकर रखें।</string>
+    <string name="transfer_verify_words_subtitle">कनेक्ट करने से पहले पुष्टि करें कि दूसरे डिवाइस पर ये दोनों शब्द इसी क्रम में दिखाई दे रहे हैं।</string>
+    <string name="history_more_files_badge">+%1$d</string>
+    <string name="history_batch_files_count">ट्रांसफ़र में %1$d फ़ाइलें</string>
 </resources>

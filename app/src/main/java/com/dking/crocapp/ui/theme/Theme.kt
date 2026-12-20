@@ -104,17 +104,14 @@ private val AmoledDarkColorScheme = DarkColorScheme.copy(
 )
 
 /**
- * M3 Expressive shapes — rounder, more playful corner radii.
- * - Buttons, chips, text fields → fully rounded (pill)
- * - Cards → large radii for soft, inviting feel
- * - Dialogs, sheets → extra large radii
+ * Clean, grounded corner radii — modern without feeling overly puffy.
  */
 private val ExpressiveShapes = Shapes(
-    extraSmall = RoundedCornerShape(12.dp),
-    small = RoundedCornerShape(16.dp),
-    medium = RoundedCornerShape(24.dp),
-    large = RoundedCornerShape(28.dp),
-    extraLarge = RoundedCornerShape(32.dp)
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(26.dp)
 )
 
 @Composable

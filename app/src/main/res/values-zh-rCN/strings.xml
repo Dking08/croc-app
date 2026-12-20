@@ -512,4 +512,15 @@
     <string name="receive_input_code_dialog_title">输入密码短语</string>
     <string name="receive_input_code_dialog_desc">请输入发送方的密码短语以开始接收。</string>
     <string name="receive_input_code_save_default">保存为默认密码短语</string>
+    <string name="send_regenerate_short">换一个</string>
+    <string name="send_qr_short">二维码</string>
+    <string name="quick_saved_codes">已保存代码</string>
+    <string name="quick_saved_slide_hint">滑动或点击立即接收</string>
+    <string name="send_delivery_direct_hint">点对点实时直传</string>
+    <string name="send_delivery_store_hint">加密云端暂存提取</string>
+    <string name="guide_sec_quick_saved_title">已保存代码快捷方式</string>
+    <string name="guide_sec_quick_saved_desc">在快捷页面长按“接收”按钮并滑动至已保存的密码短语，即可松手立即接收。</string>
+    <string name="transfer_verify_words_subtitle">连接前请确认对方设备以相同顺序显示这两个验证词。</string>
+    <string name="history_more_files_badge">+%1$d</string>
+    <string name="history_batch_files_count">此次传输包含 %1$d 个文件</string>
 </resources>

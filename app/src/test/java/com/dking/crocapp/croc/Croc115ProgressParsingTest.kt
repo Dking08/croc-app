@@ -1,6 +1,10 @@
 package com.dking.crocapp.croc
 
+import com.dking.crocapp.data.db.TransferHistory
+import com.dking.crocapp.data.db.TransferStatus
+import com.dking.crocapp.data.db.TransferType
 import com.dking.crocapp.data.preferences.UserPreferencesRepository.CrocPreferences
+import com.dking.crocapp.ui.history.HistoryViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -372,5 +376,53 @@ class Croc115ProgressParsingTest {
 
         val enabledPrefs = CrocPreferences(useInternalDns = true)
         assertTrue("Enabling internal DNS should flag custom settings", enabledPrefs.hasCustomAdvancedSettings)
+    }
+
+    @Test
+    fun testSpeedAndEtaParsing_sendAndReceiveProgressLines() {
+        val sendLine = "ViT-B-32.pt  29% |█████               | (103/354 MB, 30 MB/s) [3s:8s]"
+        val sendMatch = progressLineRegex.find(sendLine)
+        assertNotNull(sendMatch)
+        assertEquals(30L * 1024L * 1024L, CrocProcess.parseSpeedBytesPerSec(sendMatch!!.groupValues[5]))
+        assertEquals(8, CrocProcess.parseEtaSecondsFromLine(sendLine))
+
+        val receiveLine = " sarangi 7 oct.aac  47% |█████████           | (46/97 MB, 14 MB/s) [3s:3s]]]]42s]"
+        val receiveMatch = progressLineRegex.find(receiveLine)
+        assertNotNull(receiveMatch)
+        assertEquals(14L * 1024L * 1024L, CrocProcess.parseSpeedBytesPerSec(receiveMatch!!.groupValues[5]))
+        assertEquals(3, CrocProcess.parseEtaSecondsFromLine(receiveLine))
+
+        assertEquals(125, CrocProcess.parseCrocDurationSeconds("2m5s"))
+        assertEquals(1, CrocProcess.parseCrocDurationSeconds("450ms"))
+    }
+
+    @Test
+    fun testFormatErrorMessage_mapsEofToFriendlyMessage() {
+        val eofMessage = CrocProcess.formatErrorMessage(1, listOf("read tcp: unexpected EOF"))
+        assertTrue(eofMessage.contains("EOF", ignoreCase = true))
+        assertTrue(eofMessage.contains("try again", ignoreCase = true))
+    }
+
+    @Test
+    fun testGroupTransfers_batchesMultiFileTransfersAndPreservesSeparateRuns() {
+        val t0 = 1_700_000_000_000L
+        val entries = listOf(
+            // Batch 1: 2 files sent together
+            TransferHistory(id = 1, code = "1234-cat-dog", type = TransferType.SEND, fileName = "a.jpg", fileSize = 100L, timestamp = t0),
+            TransferHistory(id = 2, code = "1234-cat-dog", type = TransferType.SEND, fileName = "b.jpg", fileSize = 250L, timestamp = t0 - 200L),
+            // Separate earlier receive batch with same code (legacy duplicate totalBytes on each row)
+            TransferHistory(id = 3, code = "1234-cat-dog", type = TransferType.RECEIVE, fileName = "c.pdf", fileSize = 500L, timestamp = t0 - 30_000L),
+            TransferHistory(id = 4, code = "1234-cat-dog", type = TransferType.RECEIVE, fileName = "d.pdf", fileSize = 500L, timestamp = t0 - 30_100L),
+            // Stored transfer remains separate
+            TransferHistory(id = 5, code = "tok", type = TransferType.SEND, fileName = "e.zip", fileSize = 900L, timestamp = t0 - 60_000L, isStored = true, status = TransferStatus.COMPLETED)
+        )
+
+        val batches = HistoryViewModel.groupTransfers(entries)
+        assertEquals(3, batches.size)
+        assertEquals(2, batches[0].items.size)
+        assertEquals(350L, batches[0].totalSize)
+        assertEquals(2, batches[1].items.size)
+        assertEquals(500L, batches[1].totalSize)
+        assertEquals(1, batches[2].items.size)
     }
 }

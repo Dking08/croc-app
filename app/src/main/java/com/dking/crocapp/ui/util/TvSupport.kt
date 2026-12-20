@@ -10,13 +10,16 @@ import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -26,11 +29,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dking.crocapp.R
+import kotlinx.coroutines.launch
 
 val LocalIsTvDevice = staticCompositionLocalOf<Boolean?> { null }
 val LocalHasCamera = staticCompositionLocalOf<Boolean?> { null }
@@ -85,6 +94,10 @@ fun hasRealDocumentPicker(context: Context, isTree: Boolean): Boolean {
         }
     }
     val matches = context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+    if (matches.isEmpty()) {
+        // On phones/tablets, prefer trying the system picker rather than showing the TV file manager fallback.
+        return !isTvDevice(context)
+    }
     return matches.any { info ->
         val activityInfo = info.activityInfo ?: return@any false
         val pkg = activityInfo.packageName.orEmpty()
@@ -174,5 +187,44 @@ fun Modifier.tvFocusableInfo(
     if (!rememberIsTvDevice()) return@composed this
     this
         .tvFocusOutline(shape = shape, focusedScale = focusedScale)
+        .focusable()
+}
+
+/**
+ * Makes a scrollable stage reachable via D-pad on Android TV so Up/Down scrolls smoothly
+ * through tall non-interactive cards before releasing focus at the top/bottom edges.
+ * No-op on phones and tablets.
+ */
+fun Modifier.tvDpadScrollable(
+    scrollState: ScrollState,
+    shape: Shape? = null,
+    stepPx: Float = 240f
+): Modifier = composed {
+    if (!rememberIsTvDevice()) return@composed this
+    val scope = rememberCoroutineScope()
+    this
+        .tvFocusOutline(shape = shape, focusedScale = 1.0f)
+        .onKeyEvent { keyEvent ->
+            if (keyEvent.type != KeyEventType.KeyDown) return@onKeyEvent false
+            when (keyEvent.key) {
+                Key.DirectionDown -> {
+                    if (scrollState.value < scrollState.maxValue) {
+                        scope.launch { scrollState.animateScrollBy(stepPx) }
+                        true
+                    } else {
+                        false
+                    }
+                }
+                Key.DirectionUp -> {
+                    if (scrollState.value > 0) {
+                        scope.launch { scrollState.animateScrollBy(-stepPx) }
+                        true
+                    } else {
+                        false
+                    }
+                }
+                else -> false
+            }
+        }
         .focusable()
 }

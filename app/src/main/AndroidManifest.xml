@@ -28,6 +28,18 @@
         android:name="android.hardware.camera"
         android:required="false" />
 
+    <!-- Required on Android 11+ (API 30+) so queryIntentActivities can see DocumentsUI -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT" />
+            <category android:name="android.intent.category.OPENABLE" />
+            <data android:mimeType="*/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT_TREE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".CrocApp"
         android:allowBackup="true"

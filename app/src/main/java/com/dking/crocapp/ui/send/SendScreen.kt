@@ -6,14 +6,26 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -24,10 +36,12 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,6 +54,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
@@ -57,10 +72,8 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -90,6 +103,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -104,6 +118,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -112,8 +127,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -143,9 +162,12 @@ import com.dking.crocapp.ui.components.TransferProgressCard
 import com.dking.crocapp.ui.components.TvEditableFieldRow
 import com.dking.crocapp.ui.components.formatBytes
 import com.dking.crocapp.ui.components.generateQrCodeBitmap
+import com.dking.crocapp.ui.components.iconForFileName
 import com.dking.crocapp.ui.components.progressBorder
 import com.dking.crocapp.ui.util.hasRealDocumentPicker
+import com.dking.crocapp.ui.util.preventParentPagerSwipe
 import com.dking.crocapp.ui.util.rememberIsTvDevice
+import com.dking.crocapp.ui.util.tvDpadScrollable
 import com.dking.crocapp.ui.util.safeLaunchPicker
 import com.dking.crocapp.ui.util.tvFocusOutline
 import java.io.File
@@ -165,6 +187,8 @@ fun SendScreen(
     val context = LocalContext.current
     val isTv = rememberIsTvDevice()
     val clipboardManager = LocalClipboardManager.current
+    val haptics = LocalHapticFeedback.current
+    val scrollState = rememberScrollState()
     var showQrCode by remember { mutableStateOf(false) }
     var hideCodePhrase by remember { mutableStateOf(true) }
     var showAllFiles by remember { mutableStateOf(false) }
@@ -248,14 +272,49 @@ fun SendScreen(
     val showFileBorder = isTransferActive || isDirectCompleted || isStoreCompleted
     val borderColor = MaterialTheme.colorScheme.primary
 
+    val transferFileSummary = when (uiState.sendMode) {
+        SendMode.FILES -> when (val count = uiState.selectedFiles.size) {
+            0 -> ""
+            1 -> "${uiState.selectedFiles.first().name} • ${formatBytes(uiState.selectedBytes)}"
+            else -> "$count files • ${formatBytes(uiState.selectedBytes)}"
+        }
+        SendMode.FOLDER -> uiState.selectedFolderName?.let {
+            "$it (${uiState.selectedFolderFileCount} files, ${formatBytes(uiState.selectedFolderSize)})"
+        } ?: ""
+        SendMode.TEXT -> if (uiState.textToSend.isNotBlank()) {
+            "Text • ${uiState.textToSend.length} chars"
+        } else ""
+    }
+
+    LaunchedEffect(showTransferSection) {
+        if (showTransferSection) {
+            scrollState.animateScrollTo(0)
+        }
+    }
+
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        stringResource(R.string.nav_send),
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.croc_icon),
+                            contentDescription = "croc-app icon",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                        )
+                        Text(
+                            stringResource(R.string.nav_send),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 },
                 actions = {
                     IconButton(
@@ -280,6 +339,7 @@ fun SendScreen(
             if (!isTransferActive) {
                 ExtendedFloatingActionButton(
                     onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         if (isLegacyFallback) {
                             viewModel.retryWithLegacy()
                         } else if (isStoreCompleted) {
@@ -303,14 +363,15 @@ fun SendScreen(
                             contentDescription = null
                         )
                     },
-                    text = { Text(fabLabel, fontWeight = FontWeight.SemiBold) },
+                    text = { Text(fabLabel, fontWeight = FontWeight.Bold) },
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     elevation = FloatingActionButtonDefaults.elevation(
-                        defaultElevation = 3.dp
+                        defaultElevation = 2.dp
                     ),
                     expanded = canSend || isLegacyFallback || isStoreCompleted,
-                    modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.large)
+                    shape = CircleShape,
+                    modifier = Modifier.tvFocusOutline(shape = CircleShape)
                 )
             }
         }
@@ -319,386 +380,403 @@ fun SendScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Spacer(modifier = Modifier.height(2.dp))
 
-            // Mode Toggle: Files / Folder / Text (Store mode only supports Files & Text)
-            if (uiState.isStoreMode) {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        onClick = { viewModel.setSendMode(SendMode.FILES) },
-                        selected = uiState.sendMode == SendMode.FILES,
-                        icon = {
-                            Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
-                    ) {
-                        Text(stringResource(R.string.send_mode_files))
-                    }
-                    SegmentedButton(
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        onClick = { viewModel.setSendMode(SendMode.TEXT) },
-                        selected = uiState.sendMode == SendMode.TEXT,
-                        icon = {
-                            Icon(Icons.Outlined.TextFields, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
-                    ) {
-                        Text(stringResource(R.string.send_mode_text))
-                    }
-                }
-            } else {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
-                        onClick = { viewModel.setSendMode(SendMode.FILES) },
-                        selected = uiState.sendMode == SendMode.FILES,
-                        icon = {
-                            Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
-                    ) {
-                        Text(stringResource(R.string.send_mode_files))
-                    }
-                    SegmentedButton(
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                        onClick = { viewModel.setSendMode(SendMode.FOLDER) },
-                        selected = uiState.sendMode == SendMode.FOLDER,
-                        icon = {
-                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
-                    ) {
-                        Text(stringResource(R.string.send_mode_folder))
-                    }
-                    SegmentedButton(
-                        shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-                        onClick = { viewModel.setSendMode(SendMode.TEXT) },
-                        selected = uiState.sendMode == SendMode.TEXT,
-                        icon = {
-                            Icon(Icons.Outlined.TextFields, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
-                    ) {
-                        Text(stringResource(R.string.send_mode_text))
-                    }
-                }
-            }
-
-            // ──── File Selection Card — with animated progress border ────
+            // ──── Delivery Mode Toggle + Options at Top ────
             AnimatedVisibility(
-                visible = uiState.sendMode == SendMode.FILES,
-                enter = fadeIn() + slideInVertically(),
-                exit = fadeOut() + slideOutVertically()
+                visible = !showTransferSection,
+                enter = expandVertically(tween(260, easing = FastOutSlowInEasing)) + fadeIn(tween(220)),
+                exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(150))
             ) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(
-                            if (showFileBorder) {
-                                Modifier.progressBorder(
-                                    progress = animatedBorderProgress,
-                                    color = borderColor,
-                                    cornerRadius = 28.dp
-                                )
-                            } else Modifier
-                        ),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ),
-                    shape = MaterialTheme.shapes.extraLarge
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stringResource(R.string.send_files_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            if (uiState.selectedFiles.isNotEmpty()) {
-                                Text(
-                                    text = "${uiState.selectedFiles.size} • ${formatBytes(uiState.selectedBytes)}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilledTonalButton(
-                                onClick = {
-                                    if (hasRealDocumentPicker(context, isTree = false)) {
-                                        safeLaunchPicker(context) {
-                                            filePickerLauncher.launch(arrayOf("*/*"))
-                                        }
-                                    } else {
-                                        showLocalFilePicker = true
-                                    }
-                                },
-                                enabled = !isTransferActive,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .tvFocusOutline(shape = MaterialTheme.shapes.large),
-                                shape = MaterialTheme.shapes.large
-                            ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (uiState.selectedFiles.isEmpty()) stringResource(R.string.send_pick_files) else stringResource(R.string.send_add_more))
-                            }
-                            if (uiState.selectedFiles.isNotEmpty()) {
-                                OutlinedButton(
-                                    onClick = { viewModel.clearFiles() },
-                                    enabled = !isTransferActive,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .tvFocusOutline(shape = MaterialTheme.shapes.large),
-                                    shape = MaterialTheme.shapes.large
-                                ) {
-                                    Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(stringResource(R.string.action_clear))
-                                }
-                            }
-                        }
-
-                        if (uiState.selectedFiles.isNotEmpty()) {
-                            val filesToShow = if (showAllFiles) uiState.selectedFiles
-                            else uiState.selectedFiles.take(MAX_VISIBLE_FILES)
-
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                filesToShow.forEach { file ->
-                                    CompactFileRow(
-                                        fileName = file.name,
-                                        fileSize = file.size,
-                                        onRemove = if (!isTransferActive) {
-                                            { viewModel.removeFile(file) }
-                                        } else null
-                                    )
-                                }
-                            }
-
-                            if (uiState.selectedFiles.size > MAX_VISIBLE_FILES) {
-                                val remaining = uiState.selectedFiles.size - MAX_VISIBLE_FILES
-                                AssistChip(
-                                    onClick = { showAllFiles = !showAllFiles },
-                                    label = {
-                                        Text(
-                                            if (showAllFiles) "Show less"
-                                            else "+$remaining more file${if (remaining > 1) "s" else ""}"
-                                        )
-                                    }
-                                )
-                            }
-                        } else {
-                            Text(
-                                text = stringResource(R.string.send_no_files),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // ──── Folder Selection Card ────
-            AnimatedVisibility(
-                visible = uiState.sendMode == SendMode.FOLDER,
-                enter = fadeIn() + slideInVertically(),
-                exit = fadeOut() + slideOutVertically()
-            ) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(
-                            if (showFileBorder && uiState.sendMode == SendMode.FOLDER) {
-                                Modifier.progressBorder(
-                                    progress = animatedBorderProgress,
-                                    color = borderColor,
-                                    cornerRadius = 28.dp
-                                )
-                            } else Modifier
-                        ),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ),
-                    shape = MaterialTheme.shapes.extraLarge
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Folder",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            if (uiState.selectedFolderName != null) {
-                                Text(
-                                    text = "${uiState.selectedFolderFileCount} files • ${formatBytes(uiState.selectedFolderSize)}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilledTonalButton(
-                                onClick = {
-                                    if (hasRealDocumentPicker(context, isTree = true)) {
-                                        safeLaunchPicker(context) {
-                                            folderPickerLauncher.launch(null)
-                                        }
-                                    } else {
-                                        showLocalFolderPicker = true
-                                    }
-                                },
-                                enabled = !isTransferActive,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .tvFocusOutline(shape = MaterialTheme.shapes.large),
-                                shape = MaterialTheme.shapes.large
-                            ) {
-                                Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (uiState.selectedFolderName == null) "Pick Folder" else "Change")
-                            }
-                            if (uiState.selectedFolderName != null) {
-                                OutlinedButton(
-                                    onClick = { viewModel.clearFolder() },
-                                    enabled = !isTransferActive,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .tvFocusOutline(shape = MaterialTheme.shapes.large),
-                                    shape = MaterialTheme.shapes.large
-                                ) {
-                                    Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(stringResource(R.string.action_clear))
-                                }
-                            }
-                        }
-
-                        if (uiState.selectedFolderName != null) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(MaterialTheme.shapes.large)
-                                    .background(MaterialTheme.colorScheme.surface)
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.FolderOpen,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                                Column {
-                                    Text(
-                                        text = uiState.selectedFolderName ?: "",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${uiState.selectedFolderFileCount} files, ${formatBytes(uiState.selectedFolderSize)}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        } else {
-                            Text(
-                                text = stringResource(R.string.send_no_folder),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // ──── Text Input ────
-            AnimatedVisibility(
-                visible = uiState.sendMode == SendMode.TEXT,
-                enter = fadeIn() + slideInVertically(),
-                exit = fadeOut() + slideOutVertically()
-            ) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ),
-                    shape = MaterialTheme.shapes.extraLarge
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // Subtle inline delivery selector at top (clean, minimal, out of thumb zone)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = stringResource(R.string.send_quick_text),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
+                            text = if (uiState.isStoreMode) stringResource(R.string.send_delivery_store_hint)
+                            else stringResource(R.string.send_delivery_direct_hint),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
-                        if (isTv) {
-                            TvEditableFieldRow(
-                                label = stringResource(R.string.send_quick_text),
-                                value = uiState.textToSend,
-                                placeholder = stringResource(R.string.send_text_placeholder),
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                listOf(
+                                    DeliveryMode.DIRECT to stringResource(R.string.delivery_mode_direct),
+                                    DeliveryMode.STORE to stringResource(R.string.delivery_mode_store)
+                                ).forEach { (mode, label) ->
+                                    val selected = uiState.deliveryMode == mode
+                                    val pillBg by animateColorAsState(
+                                        targetValue = if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent,
+                                        animationSpec = tween(180),
+                                        label = "deliveryModeBg"
+                                    )
+                                    val pillFg by animateColorAsState(
+                                        targetValue = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        animationSpec = tween(180),
+                                        label = "deliveryModeFg"
+                                    )
+                                    Surface(
+                                        onClick = {
+                                            if (!isTransferActive) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                viewModel.setDeliveryMode(mode)
+                                            }
+                                        },
+                                        enabled = !isTransferActive,
+                                        shape = CircleShape,
+                                        color = pillBg,
+                                        contentColor = pillFg,
+                                        modifier = Modifier
+                                            .height(30.dp)
+                                            .tvFocusOutline(shape = CircleShape, focusedScale = 1.04f)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(horizontal = 12.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    AnimatedContent(
+                        targetState = uiState.isStoreMode,
+                        transitionSpec = {
+                            val dir = if (targetState) 1 else -1
+                            (slideInHorizontally(
+                                initialOffsetX = { dir * it / 5 },
+                                animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
+                            ) + fadeIn(tween(200, easing = FastOutSlowInEasing))) togetherWith
+                                (slideOutHorizontally(
+                                    targetOffsetX = { -dir * it / 5 },
+                                    animationSpec = tween(170, easing = FastOutSlowInEasing)
+                                ) + fadeOut(tween(150)))
+                        },
+                        label = "deliveryOptionsCard"
+                    ) { isStore ->
+                        if (isStore) {
+                            StoreConfigurationCard(
+                                expiration = uiState.storeExpiration,
+                                downloads = uiState.storeDownloads,
                                 enabled = !isTransferActive,
-                                singleLine = false,
-                                onValueConfirm = { viewModel.updateTextToSend(it) }
+                                onExpirationChange = { viewModel.setStoreExpiration(it) },
+                                onDownloadsChange = { viewModel.setStoreDownloads(it) }
                             )
                         } else {
-                            OutlinedTextField(
-                                value = uiState.textToSend,
-                                onValueChange = { viewModel.updateTextToSend(it) },
-                                placeholder = { Text(stringResource(R.string.send_text_placeholder)) },
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                        ),
+                        shape = MaterialTheme.shapes.large
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                minLines = 4,
-                                maxLines = 6,
-                                enabled = !isTransferActive,
-                                shape = MaterialTheme.shapes.large
-                            )
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Lock,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp),
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.send_secret_code),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (uiState.defaultCodePhrase.isNotBlank() && uiState.defaultCodePhrase == uiState.codePhrase) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.label_default),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    } else if (uiState.defaultCodePhrase.isNotBlank() && !isTransferActive) {
+                                        Surface(
+                                            onClick = { viewModel.useCodePhrase(uiState.defaultCodePhrase) },
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.action_reset),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                EngineBadge(
+                                    engine = uiState.activeEngine,
+                                    onClick = if (!isTransferActive) { { viewModel.toggleEngine() } } else null,
+                                    showCurrentMode = true
+                                )
+                            }
+                            if (isTv) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    TvEditableFieldRow(
+                                        label = stringResource(R.string.send_secret_code),
+                                        value = uiState.codePhrase,
+                                        placeholder = stringResource(R.string.send_code_placeholder),
+                                        isPassword = true,
+                                        passwordVisible = !hideCodePhrase,
+                                        enabled = !isTransferActive,
+                                        onValueConfirm = { viewModel.updateCodePhrase(it) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = { hideCodePhrase = !hideCodePhrase },
+                                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (hideCodePhrase) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                            contentDescription = if (hideCodePhrase) stringResource(R.string.send_show_code) else stringResource(R.string.send_hide_code)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            clipboardManager.setText(AnnotatedString(uiState.codePhrase))
+                                            Toast.makeText(context, R.string.qr_code_copied, Toast.LENGTH_SHORT).show()
+                                        },
+                                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                                    ) {
+                                        Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.send_copy_code))
+                                    }
+                                }
+                            } else {
+                                OutlinedTextField(
+                                    value = uiState.codePhrase,
+                                    onValueChange = { viewModel.updateCodePhrase(it) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    enabled = !isTransferActive,
+                                    singleLine = true,
+                                    placeholder = { Text(stringResource(R.string.send_code_placeholder)) },
+                                    shape = MaterialTheme.shapes.medium,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                        focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                                    ),
+                                    visualTransformation = if (hideCodePhrase) PasswordVisualTransformation() else VisualTransformation.None,
+                                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
+                                    trailingIcon = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(
+                                                onClick = { hideCodePhrase = !hideCodePhrase },
+                                                modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (hideCodePhrase) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                                    contentDescription = if (hideCodePhrase) stringResource(R.string.send_show_code) else stringResource(R.string.send_hide_code)
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    clipboardManager.setText(AnnotatedString(uiState.codePhrase))
+                                                    Toast.makeText(context, R.string.qr_code_copied, Toast.LENGTH_SHORT).show()
+                                                },
+                                                modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                                            ) {
+                                                Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.send_copy_code))
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+
+                            // Clean equal-width 4-tile action dock (short labels prevent truncation)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SendCodeActionTile(
+                                    icon = Icons.Rounded.Refresh,
+                                    label = stringResource(R.string.send_regenerate_short),
+                                    enabled = !isTransferActive,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.regenerateCode()
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                SendCodeActionTile(
+                                    icon = Icons.Rounded.Save,
+                                    label = stringResource(R.string.action_save),
+                                    enabled = !isTransferActive && uiState.codePhrase.isNotBlank(),
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.saveCurrentCode()
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                SendCodeActionTile(
+                                    icon = Icons.Rounded.QrCode2,
+                                    label = if (showQrCode) stringResource(R.string.send_hide_qr) else stringResource(R.string.send_qr_short),
+                                    enabled = uiState.codePhrase.isNotBlank(),
+                                    selected = showQrCode,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        showQrCode = !showQrCode
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                SendCodeActionTile(
+                                    icon = Icons.Rounded.Share,
+                                    label = stringResource(R.string.action_share),
+                                    enabled = uiState.codePhrase.isNotBlank(),
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        shareQrCode(
+                                            context = context,
+                                            codePhrase = uiState.codePhrase
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            // Saved codes — clean single-row horizontal strip
+                            if (uiState.savedCodePhrases.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = stringResource(R.string.quick_saved_codes),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .preventParentPagerSwipe()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        uiState.savedCodePhrases.forEach { savedCode ->
+                                            SavedCodeChipWithActions(
+                                                code = savedCode,
+                                                enabled = !isTransferActive,
+                                                onUse = {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    viewModel.useCodePhrase(savedCode)
+                                                },
+                                                onCopy = {
+                                                    clipboardManager.setText(AnnotatedString(savedCode))
+                                                    Toast.makeText(context, R.string.qr_code_copied, Toast.LENGTH_SHORT).show()
+                                                },
+                                                onShare = {
+                                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                        type = "text/plain"
+                                                        putExtra(Intent.EXTRA_TEXT, savedCode)
+                                                        putExtra(Intent.EXTRA_SUBJECT, "croc code")
+                                                    }
+                                                    runCatching {
+                                                        context.startActivity(Intent.createChooser(shareIntent, "Share code"))
+                                                    }
+                                                },
+                                                onShareQr = {
+                                                    shareQrCode(
+                                                        context = context,
+                                                        codePhrase = savedCode
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // QR Code display
+                            AnimatedVisibility(
+                                visible = showQrCode && uiState.codePhrase.isNotBlank(),
+                                enter = expandVertically(tween(240, easing = FastOutSlowInEasing)) + fadeIn(tween(220)),
+                                exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(160))
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    QrCodeImage(
+                                        // Deep link, so a phone camera opens the app directly.
+                                        data = QrCodeParser.receiveDeepLink(uiState.codePhrase),
+                                        size = 180.dp
+                                    )
+                                }
+                            }
+                        }
+                    }
                         }
                     }
                 }
             }
 
-            // ──── Transfer Progress / Result ────
+            // ──── Expanded Transfer Progress / Result Stage ────
             AnimatedVisibility(
                 visible = showTransferSection,
-                enter = fadeIn() + slideInVertically { it / 2 },
-                exit = fadeOut() + slideOutVertically { it / 2 }
+                enter = expandVertically(tween(280, easing = FastOutSlowInEasing)) + fadeIn(tween(240)),
+                exit = shrinkVertically(tween(220, easing = FastOutSlowInEasing)) + fadeOut(tween(150))
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (isStoreCompleted) {
@@ -713,383 +791,583 @@ fun SendScreen(
                             isSending = true,
                             onCancel = { viewModel.cancelTransfer() },
                             onRetryLegacy = { viewModel.retryWithLegacy() },
-                            activeEngine = uiState.activeEngine
+                            activeEngine = uiState.activeEngine,
+                            codePhrase = uiState.codePhrase,
+                            fileSummary = transferFileSummary,
+                            onCopyCode = { code ->
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                clipboardManager.setText(AnnotatedString(code))
+                                Toast.makeText(context, R.string.qr_code_copied, Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.tvDpadScrollable(
+                                scrollState = scrollState,
+                                shape = MaterialTheme.shapes.large
+                            )
                         )
                         if (isTransferFinished) {
-                            OutlinedButton(
+                            FilledTonalButton(
                                 onClick = { viewModel.dismissTransferResult() },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .tvFocusOutline(shape = MaterialTheme.shapes.large),
-                                shape = MaterialTheme.shapes.large
+                                    .height(46.dp)
+                                    .tvFocusOutline(shape = CircleShape),
+                                shape = CircleShape
                             ) {
-                                Text(stringResource(R.string.action_dismiss))
+                                Text(
+                                    text = stringResource(R.string.action_dismiss),
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // ──── Delivery Options: Store Config OR Direct Code Phrase ────
-            if (uiState.isStoreMode) {
-                StoreConfigurationCard(
-                    expiration = uiState.storeExpiration,
-                    downloads = uiState.storeDownloads,
-                    enabled = !isTransferActive,
-                    onExpirationChange = { viewModel.setStoreExpiration(it) },
-                    onDownloadsChange = { viewModel.setStoreDownloads(it) }
-                )
-            } else {
-                Card(
+            // Mode Toggle: Files / Folder / Text (folds neatly while transfer stage is active)
+            AnimatedVisibility(
+                visible = !showTransferSection,
+                enter = expandVertically(tween(240, easing = FastOutSlowInEasing)) + fadeIn(tween(200)),
+                exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(140))
+            ) {
+                val modeOptions = if (uiState.isStoreMode) {
+                    listOf(
+                        Triple(SendMode.FILES, stringResource(R.string.send_mode_files), Icons.Rounded.AttachFile),
+                        Triple(SendMode.TEXT, stringResource(R.string.send_mode_text), Icons.Outlined.TextFields)
+                    )
+                } else {
+                    listOf(
+                        Triple(SendMode.FILES, stringResource(R.string.send_mode_files), Icons.Rounded.AttachFile),
+                        Triple(SendMode.FOLDER, stringResource(R.string.send_mode_folder), Icons.Rounded.FolderOpen),
+                        Triple(SendMode.TEXT, stringResource(R.string.send_mode_text), Icons.Outlined.TextFields)
+                    )
+                }
+                Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ),
-                    shape = MaterialTheme.shapes.extraLarge
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modeOptions.forEach { (mode, label, icon) ->
+                            val selected = uiState.sendMode == mode
+                            val pillBg by animateColorAsState(
+                                targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                animationSpec = tween(200),
+                                label = "sendModeBg"
+                            )
+                            val pillFg by animateColorAsState(
+                                targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                animationSpec = tween(200),
+                                label = "sendModeFg"
+                            )
+                            Surface(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.setSendMode(mode)
+                                },
+                                shape = CircleShape,
+                                color = pillBg,
+                                contentColor = pillFg,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .tvFocusOutline(shape = CircleShape, focusedScale = 1.03f)
                             ) {
-                                Text(
-                                    text = stringResource(R.string.send_secret_code),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                if (uiState.defaultCodePhrase.isNotBlank() && uiState.defaultCodePhrase == uiState.codePhrase) {
+                                Row(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(17.dp)
+                                    )
                                     Text(
-                                        text = stringResource(R.string.label_default),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
-                            EngineBadge(
-                                engine = uiState.activeEngine,
-                                onClick = if (!isTransferActive) { { viewModel.toggleEngine() } } else null,
-                                showCurrentMode = true
-                            )
                         }
-                    if (isTv) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            TvEditableFieldRow(
-                                label = stringResource(R.string.send_secret_code),
-                                value = uiState.codePhrase,
-                                placeholder = stringResource(R.string.send_code_placeholder),
-                                isPassword = true,
-                                passwordVisible = !hideCodePhrase,
-                                enabled = !isTransferActive,
-                                onValueConfirm = { viewModel.updateCodePhrase(it) },
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(
-                                onClick = { hideCodePhrase = !hideCodePhrase },
-                                modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
-                            ) {
-                                Icon(
-                                    imageVector = if (hideCodePhrase) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                                    contentDescription = if (hideCodePhrase) stringResource(R.string.send_show_code) else stringResource(R.string.send_hide_code)
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    clipboardManager.setText(AnnotatedString(uiState.codePhrase))
-                                },
-                                modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
-                            ) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.send_copy_code))
-                            }
-                        }
-                    } else {
-                        OutlinedTextField(
-                            value = uiState.codePhrase,
-                            onValueChange = { viewModel.updateCodePhrase(it) },
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !isTransferActive,
-                            singleLine = true,
-                            placeholder = { Text(stringResource(R.string.send_code_placeholder)) },
-                            shape = MaterialTheme.shapes.large,
-                            visualTransformation = if (hideCodePhrase) PasswordVisualTransformation() else VisualTransformation.None,
-                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
-                            trailingIcon = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        onClick = { hideCodePhrase = !hideCodePhrase },
-                                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (hideCodePhrase) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                                            contentDescription = if (hideCodePhrase) stringResource(R.string.send_show_code) else stringResource(R.string.send_hide_code)
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            clipboardManager.setText(AnnotatedString(uiState.codePhrase))
-                                        },
-                                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
-                                    ) {
-                                        Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.send_copy_code))
-                                    }
-                                }
-                            }
-                        )
                     }
+                }
+            }
 
-                    // Action chips
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        AssistChip(
-                            onClick = { viewModel.regenerateCode() },
-                            enabled = !isTransferActive,
-                            label = { Text(stringResource(R.string.send_regenerate)) },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            },
-                            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
-                        )
-                        AssistChip(
-                            onClick = { viewModel.saveCurrentCode() },
-                            enabled = !isTransferActive && uiState.codePhrase.isNotBlank(),
-                            label = { Text(stringResource(R.string.action_save)) },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                            },
-                            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
-                        )
-                        if (uiState.defaultCodePhrase.isNotBlank() && uiState.defaultCodePhrase != uiState.codePhrase) {
-                            AssistChip(
-                                onClick = { viewModel.useCodePhrase(uiState.defaultCodePhrase) },
-                                enabled = !isTransferActive,
-                                label = { Text(stringResource(R.string.action_reset)) },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.Home, contentDescription = stringResource(R.string.send_use_default_code), modifier = Modifier.size(18.dp))
-                                },
-                                modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
-                            )
-                        }
-                        AssistChip(
-                            onClick = { showQrCode = !showQrCode },
-                            enabled = uiState.codePhrase.isNotBlank(),
-                            label = { Text(if (showQrCode) stringResource(R.string.send_hide_qr) else stringResource(R.string.send_qr_code)) },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
-                            },
-                            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
-                        )
-                        AssistChip(
-                            onClick = {
-                                shareQrCode(
-                                    context = context,
-                                    codePhrase = uiState.codePhrase
-                                )
-                            },
-                            enabled = uiState.codePhrase.isNotBlank(),
-                            label = { Text(stringResource(R.string.send_share_qr)) },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                            },
-                            modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small)
-                        )
-                    }
-
-                    // Saved codes — scrollable 2-row horizontal grid
-                    if (uiState.savedCodePhrases.isNotEmpty()) {
-                        Row(
+            // ──── Smooth Mode Content Stage (Files / Folder / Text) ────
+            AnimatedContent(
+                targetState = uiState.sendMode,
+                transitionSpec = {
+                    val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                    (slideInHorizontally(
+                        initialOffsetX = { dir * it / 5 },
+                        animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
+                    ) + fadeIn(tween(200, easing = FastOutSlowInEasing))) togetherWith
+                        (slideOutHorizontally(
+                            targetOffsetX = { -dir * it / 5 },
+                            animationSpec = tween(170, easing = FastOutSlowInEasing)
+                        ) + fadeOut(tween(150)))
+                },
+                label = "sendModeContent"
+            ) { mode ->
+                when (mode) {
+                    SendMode.FILES -> {
+                        Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                .then(
+                                    if (showFileBorder) {
+                                        Modifier.progressBorder(
+                                            progress = animatedBorderProgress,
+                                            color = borderColor,
+                                            cornerRadius = 22.dp
+                                        )
+                                    } else Modifier
+                                ),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            ),
+                            shape = MaterialTheme.shapes.large
                         ) {
-                            uiState.savedCodePhrases.chunked(2).forEach { column ->
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    column.forEach { savedCode ->
-                                        SavedCodeChipWithActions(
-                                            code = savedCode,
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.AttachFile,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(15.dp),
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                        Text(
+                                            text = stringResource(R.string.send_files_title),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    if (uiState.selectedFiles.isNotEmpty()) {
+                                        Text(
+                                            text = "${uiState.selectedFiles.size} • ${formatBytes(uiState.selectedBytes)}",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            if (hasRealDocumentPicker(context, isTree = false)) {
+                                                safeLaunchPicker(context) {
+                                                    filePickerLauncher.launch(arrayOf("*/*"))
+                                                }
+                                            } else {
+                                                showLocalFilePicker = true
+                                            }
+                                        },
+                                        enabled = !isTransferActive,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .tvFocusOutline(shape = CircleShape),
+                                        shape = CircleShape
+                                    ) {
+                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(if (uiState.selectedFiles.isEmpty()) stringResource(R.string.send_pick_files) else stringResource(R.string.send_add_more))
+                                    }
+                                    if (uiState.selectedFiles.isNotEmpty()) {
+                                        OutlinedButton(
+                                            onClick = { viewModel.clearFiles() },
                                             enabled = !isTransferActive,
-                                            onUse = { viewModel.useCodePhrase(savedCode) },
-                                            onCopy = { clipboardManager.setText(AnnotatedString(savedCode)) },
-                                            onShare = {
-                                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                                    type = "text/plain"
-                                                    putExtra(Intent.EXTRA_TEXT, savedCode)
-                                                    putExtra(Intent.EXTRA_SUBJECT, "croc code")
-                                                }
-                                                runCatching {
-                                                    context.startActivity(Intent.createChooser(shareIntent, "Share code"))
-                                                }
-                                            },
-                                            onShareQr = {
-                                                shareQrCode(
-                                                    context = context,
-                                                    codePhrase = savedCode
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .tvFocusOutline(shape = CircleShape),
+                                            shape = CircleShape
+                                        ) {
+                                            Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(stringResource(R.string.action_clear))
+                                        }
+                                    }
+                                }
+
+                                if (uiState.selectedFiles.isNotEmpty()) {
+                                    val filesToShow = if (showAllFiles) uiState.selectedFiles
+                                    else uiState.selectedFiles.take(MAX_VISIBLE_FILES)
+
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        filesToShow.forEach { file ->
+                                            CompactFileRow(
+                                                fileName = file.name,
+                                                fileSize = file.size,
+                                                onRemove = if (!isTransferActive) {
+                                                    { viewModel.removeFile(file) }
+                                                } else null
+                                            )
+                                        }
+                                    }
+
+                                    if (uiState.selectedFiles.size > MAX_VISIBLE_FILES) {
+                                        val remaining = uiState.selectedFiles.size - MAX_VISIBLE_FILES
+                                        AssistChip(
+                                            onClick = { showAllFiles = !showAllFiles },
+                                            label = {
+                                                Text(
+                                                    if (showAllFiles) "Show less"
+                                                    else "+$remaining more file${if (remaining > 1) "s" else ""}"
                                                 )
                                             }
                                         )
                                     }
+                                } else {
+                                    Text(
+                                        text = stringResource(R.string.send_no_files),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(vertical = 4.dp)
+                                    )
                                 }
                             }
                         }
                     }
 
-                    // QR Code display
-                    AnimatedVisibility(visible = showQrCode && uiState.codePhrase.isNotBlank()) {
-                        Column(
+                    SendMode.FOLDER -> {
+                        Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                                .then(
+                                    if (showFileBorder && uiState.sendMode == SendMode.FOLDER) {
+                                        Modifier.progressBorder(
+                                            progress = animatedBorderProgress,
+                                            color = borderColor,
+                                            cornerRadius = 22.dp
+                                        )
+                                    } else Modifier
+                                ),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            ),
+                            shape = MaterialTheme.shapes.large
                         ) {
-                            QrCodeImage(
-                                // Deep link, so a phone camera opens the app directly.
-                                data = QrCodeParser.receiveDeepLink(uiState.codePhrase),
-                                size = 180.dp
-                            )
-                        }
-                    }
-                }
-            }
-        }
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.FolderOpen,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(15.dp),
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                        Text(
+                                            text = "Folder",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    if (uiState.selectedFolderName != null) {
+                                        Text(
+                                            text = "${uiState.selectedFolderFileCount} files • ${formatBytes(uiState.selectedFolderSize)}",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
 
-        // ──── Mode Switch Banners at the Bottom ────
-        if (!isTransferActive && !isStoreCompleted) {
-                if (!uiState.isStoreMode) {
-                    // Switch to Store Mode Card
-                    Surface(
-                        onClick = { viewModel.setDeliveryMode(DeliveryMode.STORE) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .tvFocusOutline(shape = MaterialTheme.shapes.extraLarge),
-                        shape = MaterialTheme.shapes.extraLarge,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
-                                    contentAlignment = Alignment.Center
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(
-                                        Icons.Rounded.CloudUpload,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                    FilledTonalButton(
+                                        onClick = {
+                                            if (hasRealDocumentPicker(context, isTree = true)) {
+                                                safeLaunchPicker(context) {
+                                                    folderPickerLauncher.launch(null)
+                                                }
+                                            } else {
+                                                showLocalFolderPicker = true
+                                            }
+                                        },
+                                        enabled = !isTransferActive,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .tvFocusOutline(shape = CircleShape),
+                                        shape = CircleShape
+                                    ) {
+                                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(if (uiState.selectedFolderName == null) "Pick Folder" else "Change")
+                                    }
+                                    if (uiState.selectedFolderName != null) {
+                                        OutlinedButton(
+                                            onClick = { viewModel.clearFolder() },
+                                            enabled = !isTransferActive,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .tvFocusOutline(shape = CircleShape),
+                                            shape = CircleShape
+                                        ) {
+                                            Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(stringResource(R.string.action_clear))
+                                        }
+                                    }
                                 }
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+
+                                if (uiState.selectedFolderName != null) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(MaterialTheme.shapes.medium)
+                                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.FolderOpen,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                        Column {
+                                            Text(
+                                                text = uiState.selectedFolderName ?: "",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${uiState.selectedFolderFileCount} files, ${formatBytes(uiState.selectedFolderSize)}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                } else {
                                     Text(
-                                        text = stringResource(R.string.mode_switch_store_title),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.mode_switch_store_desc),
+                                        text = stringResource(R.string.send_no_folder),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(vertical = 4.dp)
                                     )
                                 }
                             }
-                            Icon(
-                                Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
                         }
                     }
-                } else {
-                    // Switch to Normal Direct Mode Card
-                    Surface(
-                        onClick = { viewModel.setDeliveryMode(DeliveryMode.DIRECT) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .tvFocusOutline(shape = MaterialTheme.shapes.extraLarge),
-                        shape = MaterialTheme.shapes.extraLarge,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+
+                    SendMode.TEXT -> {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            ),
+                            shape = MaterialTheme.shapes.large
                         ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                                    contentAlignment = Alignment.Center
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Rounded.Send,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.TextFields,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(15.dp),
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                        Text(
+                                            text = stringResource(R.string.send_quick_text),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    if (uiState.textToSend.isNotEmpty()) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = "${uiState.textToSend.length} chars",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            if (!isTransferActive) {
+                                                Surface(
+                                                    onClick = { viewModel.updateTextToSend("") },
+                                                    shape = CircleShape,
+                                                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(R.string.action_clear),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = stringResource(R.string.mode_switch_normal_title),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                if (isTv) {
+                                    TvEditableFieldRow(
+                                        label = stringResource(R.string.send_quick_text),
+                                        value = uiState.textToSend,
+                                        placeholder = stringResource(R.string.send_text_placeholder),
+                                        enabled = !isTransferActive,
+                                        singleLine = false,
+                                        onValueConfirm = { viewModel.updateTextToSend(it) }
                                     )
-                                    Text(
-                                        text = stringResource(R.string.mode_switch_normal_desc),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    OutlinedTextField(
+                                        value = uiState.textToSend,
+                                        onValueChange = { viewModel.updateTextToSend(it) },
+                                        placeholder = { Text(stringResource(R.string.send_text_placeholder)) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        minLines = 4,
+                                        maxLines = 6,
+                                        enabled = !isTransferActive,
+                                        shape = MaterialTheme.shapes.medium,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                            focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                                        )
                                     )
                                 }
                             }
-                            Icon(
-                                Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
                         }
                     }
                 }
             }
 
             // Bottom padding for FAB clearance
-            Spacer(modifier = Modifier.height(80.dp))
+            Spacer(modifier = Modifier.height(96.dp))
+        }
+    }
+}
+
+@Composable
+private fun SendCodeActionTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    enabled: Boolean,
+    selected: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bg = when {
+        !enabled -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.45f)
+        selected -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.surfaceContainer
+    }
+    val fg = when {
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+        selected -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = MaterialTheme.shapes.medium,
+        color = bg,
+        contentColor = fg,
+        modifier = modifier
+            .height(56.dp)
+            .tvFocusOutline(shape = MaterialTheme.shapes.medium, focusedScale = 1.04f)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = if (enabled && !selected) MaterialTheme.colorScheme.primary else fg
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -1100,32 +1378,41 @@ private fun CompactFileRow(
     fileSize: Long,
     onRemove: (() -> Unit)? = null
 ) {
+    val fileIcon = iconForFileName(fileName)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
-            .background(MaterialTheme.colorScheme.surface)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(
-            Icons.Rounded.InsertDriveFile,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = fileIcon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = fileName,
                 style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = formatBytes(fileSize),
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -1133,7 +1420,7 @@ private fun CompactFileRow(
             IconButton(
                 onClick = onRemove,
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(30.dp)
                     .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
             ) {
                 Icon(
@@ -1203,13 +1490,12 @@ private fun SavedCodeChipWithActions(
 
     Box {
         Surface(
-            shape = MaterialTheme.shapes.small,
-            color = MaterialTheme.colorScheme.surface,
+            shape = CircleShape,
+            color = if (enabled) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
             contentColor = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (enabled) 0.5f else 0.2f)),
             modifier = Modifier
-                .tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.04f)
-                .clip(MaterialTheme.shapes.small)
+                .tvFocusOutline(shape = CircleShape, focusedScale = 1.04f)
+                .clip(CircleShape)
                 .combinedClickable(
                     enabled = enabled,
                     onClick = onUse,
@@ -1218,10 +1504,11 @@ private fun SavedCodeChipWithActions(
         ) {
             Text(
                 text = code,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
             )
         }
 
@@ -1391,6 +1678,7 @@ private fun StoreConfigurationCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .preventParentPagerSwipe()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -1477,6 +1765,7 @@ private fun StoreConfigurationCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .preventParentPagerSwipe()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -1554,6 +1843,7 @@ private fun StoreCompletedCard(
     val context = LocalContext.current
     val isTv = rememberIsTvDevice()
     val clipboardManager = LocalClipboardManager.current
+    val haptics = LocalHapticFeedback.current
     var selectedTab by remember { mutableStateOf(StoreResultTab.BROWSER_LINK) }
     var showQrDialog by remember { mutableStateOf(false) }
     var showRevokeDialog by remember { mutableStateOf(false) }
@@ -1874,7 +2164,7 @@ private fun StoreCompletedCard(
                                     modifier = Modifier.size(32.dp)
                                 ) {
                                     Icon(
-                                        Icons.Rounded.OpenInNew,
+                                        Icons.AutoMirrored.Rounded.OpenInNew,
                                         contentDescription = stringResource(R.string.quick_open_url),
                                         modifier = Modifier.size(18.dp),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant

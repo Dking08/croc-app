@@ -31,7 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Cloud
@@ -100,6 +100,7 @@ import com.dking.crocapp.ui.components.TvEditableFieldRow
 import com.dking.crocapp.ui.components.TvTextEditDialog
 import com.dking.crocapp.ui.util.hasRealDocumentPicker
 import com.dking.crocapp.ui.util.rememberIsTvDevice
+import com.dking.crocapp.ui.util.resolveTreeFolderLabel
 import com.dking.crocapp.ui.util.safeLaunchPicker
 import com.dking.crocapp.ui.util.tvFocusOutline
 import com.dking.crocapp.ui.util.tvFocusableInfo
@@ -128,6 +129,7 @@ fun SettingsScreen(
                 title = {
                     Text(
                         stringResource(R.string.settings_title),
+                        style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
                 },
@@ -136,7 +138,7 @@ fun SettingsScreen(
                         onClick = onNavigateBack,
                         modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
                     ) {
-                        Icon(Icons.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back))
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -159,23 +161,23 @@ fun SettingsScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .tvFocusableInfo(shape = MaterialTheme.shapes.extraLarge),
+                    .tvFocusableInfo(shape = MaterialTheme.shapes.large),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
-                shape = MaterialTheme.shapes.extraLarge
+                shape = MaterialTheme.shapes.large
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(20.dp),
+                        .padding(18.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(52.dp)
+                            .size(50.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -184,11 +186,14 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape),
-                            tint = Color.Unspecified // 👈 IMPORTANT
+                            tint = Color.Unspecified
                         )
                     }
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column {
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Text(
                             text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.titleMedium,
@@ -469,15 +474,14 @@ fun SettingsScreen(
                 val currentUri = prefs.receiveLocationUri
                 val customFolderLabel = stringResource(R.string.settings_receive_location_custom)
                 val defaultLabel = stringResource(R.string.settings_receive_location_default)
-                val displayPath = if (currentUri.isNotBlank()) {
-                    try {
-                        val uri = Uri.parse(currentUri)
-                        uri.lastPathSegment?.replace(":", "/") ?: customFolderLabel
-                    } catch (_: Exception) {
-                        customFolderLabel
-                    }
-                } else {
-                    defaultLabel
+                val displayPath = remember(currentUri, customFolderLabel, defaultLabel) {
+                    val parsed = currentUri.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                    resolveTreeFolderLabel(
+                        context = context,
+                        treeUri = parsed,
+                        defaultLabel = defaultLabel,
+                        fallbackLabel = customFolderLabel
+                    )
                 }
 
                 Text(
@@ -1078,7 +1082,7 @@ private fun SettingsSection(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        shape = MaterialTheme.shapes.extraLarge
+        shape = MaterialTheme.shapes.large
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1345,13 +1349,12 @@ private fun DropdownSetting(
             .padding(vertical = 2.dp)
     ) {
         Surface(
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier
                 .fillMaxWidth()
-                .tvFocusOutline(shape = MaterialTheme.shapes.large, focusedScale = 1.01f)
-                .clip(MaterialTheme.shapes.large)
+                .tvFocusOutline(shape = MaterialTheme.shapes.medium, focusedScale = 1.01f)
+                .clip(MaterialTheme.shapes.medium)
                 .clickable { expanded = !expanded }
         ) {
             Row(
