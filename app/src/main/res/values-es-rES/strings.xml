@@ -520,4 +520,7 @@
     <string name="send_delivery_store_hint">Recogida cifrada en la nube</string>
     <string name="guide_sec_quick_saved_title">Acceso rápido a códigos guardados</string>
     <string name="guide_sec_quick_saved_desc">Mantén pulsado el botón Recibir en Rápido y desliza hacia uno de tus códigos guardados para comenzar de inmediato.</string>
+    <string name="transfer_verify_words_subtitle">Confirma que el otro dispositivo muestra estas palabras exactamente en el mismo orden antes de conectar.</string>
+    <string name="history_more_files_badge">+%1$d</string>
+    <string name="history_batch_files_count">%1$d archivos en la transferencia</string>
 </resources>

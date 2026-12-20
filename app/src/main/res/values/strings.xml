@@ -556,6 +556,9 @@
     <string name="quick_saved_slide_hint">Slide or tap to receive</string>
     <string name="send_delivery_direct_hint">Peer-to-peer live transfer</string>
     <string name="send_delivery_store_hint">Encrypted temporary cloud pickup</string>
+    <string name="transfer_verify_words_subtitle">Confirm the other device displays these exact words in the same order before connecting.</string>
+    <string name="history_more_files_badge">+%1$d</string>
+    <string name="history_batch_files_count">%1$d files in transfer</string>
     <string name="quick_tv_hint">Use the D-pad to pick Send or Receive, or open Saved codes</string>
     <string name="folder_picker_unavailable_toast">Custom folder picker is unavailable on this device; files save to Downloads/croc-received</string>
     <string name="local_picker_title_files">Select Files</string>

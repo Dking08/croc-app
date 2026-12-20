@@ -117,6 +117,7 @@ import com.dking.crocapp.ui.util.hasRealDocumentPicker
 import com.dking.crocapp.ui.util.preventParentPagerSwipe
 import com.dking.crocapp.ui.util.rememberHasCamera
 import com.dking.crocapp.ui.util.rememberIsTvDevice
+import com.dking.crocapp.ui.util.tvDpadScrollable
 import com.dking.crocapp.ui.util.safeLaunchPicker
 import com.dking.crocapp.ui.util.tvFocusOutline
 
@@ -285,7 +286,6 @@ fun ReceiveScreen(
                 .padding(paddingValues)
                 .imePadding()
                 .verticalScroll(scrollState)
-                .animateContentSize()
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -664,7 +664,11 @@ fun ReceiveScreen(
                         onCancel = { viewModel.cancelTransfer() },
                         onRetryLegacy = { viewModel.retryWithLegacy() },
                         onSwitchToLegacy = { viewModel.switchToLegacyForNextReceive() },
-                        activeEngine = uiState.activeEngine
+                        activeEngine = uiState.activeEngine,
+                        modifier = Modifier.tvDpadScrollable(
+                            scrollState = scrollState,
+                            shape = MaterialTheme.shapes.large
+                        )
                     )
                     if (isTransferFinished) {
                         androidx.compose.material3.FilledTonalButton(

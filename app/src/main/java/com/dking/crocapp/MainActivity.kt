@@ -8,10 +8,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -57,6 +57,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -213,7 +214,9 @@ fun CrocApp(
     val tabsRoute = "tabs"
     val showBottomBar = currentRoute == null || currentRoute == tabsRoute
     val isTv = rememberIsTvDevice()
+    var tvSelectedPage by rememberSaveable { mutableIntStateOf(1) }
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { CrocDestination.bottomNavItems.size })
+    val activeTabPage = if (isTv) tvSelectedPage else pagerState.currentPage
     val pagerSwipeLockKeys = remember { mutableStateMapOf<Any, Boolean>() }
     val onPagerSwipeLock: (Any, Boolean) -> Unit = remember {
         { key, locked ->
@@ -225,13 +228,25 @@ fun CrocApp(
     val receiveViewModel: ReceiveViewModel = viewModel()
     val quickViewModel: QuickViewModel = viewModel()
 
-    BackHandler(enabled = currentRoute == tabsRoute && pagerState.currentPage != 1) {
-        retryScope.launch {
-            pagerState.animateScrollToPage(
-                page = 1,
-                animationSpec = spring(dampingRatio = 0.88f, stiffness = 400f)
-            )
+    val selectTab: (Int, Boolean) -> Unit = { targetPage, animate ->
+        if (isTv) {
+            tvSelectedPage = targetPage
+        } else {
+            retryScope.launch {
+                if (animate) {
+                    pagerState.animateScrollToPage(
+                        page = targetPage,
+                        animationSpec = spring(dampingRatio = 0.88f, stiffness = 400f)
+                    )
+                } else {
+                    pagerState.scrollToPage(targetPage)
+                }
+            }
         }
+    }
+
+    BackHandler(enabled = currentRoute == tabsRoute && activeTabPage != 1) {
+        selectTab(1, true)
     }
 
     var handledSharedContent by rememberSaveable { mutableStateOf(false) }
@@ -241,13 +256,13 @@ fun CrocApp(
             is SharedContent.Files -> {
                 sendViewModel.addFiles(sharedContent.uris)
                 androidx.compose.runtime.LaunchedEffect(Unit) {
-                    pagerState.scrollToPage(0)
+                    selectTab(0, false)
                 }
             }
             is SharedContent.Text -> {
                 sendViewModel.setSharedText(sharedContent.text)
                 androidx.compose.runtime.LaunchedEffect(Unit) {
-                    pagerState.scrollToPage(0)
+                    selectTab(0, false)
                 }
             }
             is SharedContent.ReceiveCode -> {
@@ -255,7 +270,7 @@ fun CrocApp(
                 // start receiving, mirroring the QR-scan flow.
                 androidx.compose.runtime.LaunchedEffect(Unit) {
                     receiveViewModel.setCodeFromQr(sharedContent.code)
-                    pagerState.scrollToPage(2)
+                    selectTab(2, false)
                     if (binaryManager.isBinaryReady()) receiveViewModel.startReceive()
                 }
             }
@@ -285,12 +300,7 @@ fun CrocApp(
             if (currentRoute != tabsRoute) {
                 navController.popBackStack(tabsRoute, inclusive = false)
             }
-            retryScope.launch {
-                pagerState.animateScrollToPage(
-                    page = targetIndex,
-                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 400f)
-                )
-            }
+            selectTab(targetIndex, true)
         }
     }
 
@@ -392,13 +402,7 @@ fun CrocApp(
                 }
             ) {
                 composable(tabsRoute) {
-                    CompositionLocalProvider(LocalPagerSwipeLock provides onPagerSwipeLock) {
-                        HorizontalPager(
-                            state = pagerState,
-                            beyondViewportPageCount = 2,
-                            userScrollEnabled = !isTv && pagerSwipeLockKeys.isEmpty(),
-                            modifier = Modifier.fillMaxSize()
-                        ) { page ->
+                    val renderTabPage: @Composable (Int) -> Unit = { page ->
                         when (page) {
                             0 -> SendScreen(
                                 viewModel = sendViewModel,
@@ -434,6 +438,31 @@ fun CrocApp(
                                 }
                             )
                         }
+                    }
+
+                    if (isTv) {
+                        // Android TV uses left NavigationRail; avoid HorizontalPager so off-screen
+                        // pages never stay in the 2D D-pad focus tree or trigger BringIntoView jumps.
+                        AnimatedContent(
+                            targetState = tvSelectedPage,
+                            transitionSpec = {
+                                fadeIn(animationSpec = tween(150)) togetherWith fadeOut(animationSpec = tween(120))
+                            },
+                            label = "tvTabContent",
+                            modifier = Modifier.fillMaxSize()
+                        ) { page ->
+                            renderTabPage(page)
+                        }
+                    } else {
+                        CompositionLocalProvider(LocalPagerSwipeLock provides onPagerSwipeLock) {
+                            HorizontalPager(
+                                state = pagerState,
+                                beyondViewportPageCount = 2,
+                                userScrollEnabled = pagerSwipeLockKeys.isEmpty(),
+                                modifier = Modifier.fillMaxSize()
+                            ) { page ->
+                                renderTabPage(page)
+                            }
                         }
                     }
                 }
@@ -442,9 +471,7 @@ fun CrocApp(
                         onCodeSelected = { code ->
                             receiveViewModel.setCodeFromQr(code)
                             navController.popBackStack(tabsRoute, inclusive = false)
-                            retryScope.launch {
-                                pagerState.animateScrollToPage(2)
-                            }
+                            selectTab(2, true)
                         },
                         onNavigateBack = {
                             navController.popBackStack()
@@ -472,9 +499,7 @@ fun CrocApp(
                             receiveViewModel.setCodeFromQr(code)
                             receiveViewModel.startReceive()
                             navController.popBackStack(tabsRoute, inclusive = false)
-                            retryScope.launch {
-                                pagerState.animateScrollToPage(2)
-                            }
+                            selectTab(2, true)
                         },
                         onNavigateBack = {
                             navController.popBackStack()
@@ -486,9 +511,7 @@ fun CrocApp(
                         onCodeScanned = { code ->
                             quickViewModel.startReceiveFromQr(code)
                             navController.popBackStack(tabsRoute, inclusive = false)
-                            retryScope.launch {
-                                pagerState.animateScrollToPage(1)
-                            }
+                            selectTab(1, true)
                         },
                         onNavigateBack = {
                             navController.popBackStack()
@@ -516,7 +539,7 @@ fun CrocApp(
                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     CrocDestination.bottomNavItems.forEachIndexed { index, destination ->
-                        val selected = currentRoute == tabsRoute && pagerState.currentPage == index
+                        val selected = currentRoute == tabsRoute && activeTabPage == index
                         NavigationRailItem(
                             selected = selected,
                             onClick = { navigateToTopLevel(destination.route) },
@@ -628,7 +651,7 @@ fun CrocApp(
                         tonalElevation = 0.dp
                     ) {
                         CrocDestination.bottomNavItems.forEachIndexed { index, destination ->
-                            val selected = (currentRoute == null || currentRoute == tabsRoute) && pagerState.currentPage == index
+                            val selected = (currentRoute == null || currentRoute == tabsRoute) && activeTabPage == index
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = { navigateToTopLevel(destination.route) },

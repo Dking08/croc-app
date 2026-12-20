@@ -72,6 +72,7 @@ import androidx.compose.ui.semantics.semantics
 import com.dking.crocapp.ui.util.rememberHasCamera
 import com.dking.crocapp.ui.util.rememberIsTvDevice
 import com.dking.crocapp.ui.util.safeLaunchPicker
+import com.dking.crocapp.ui.util.tvDpadScrollable
 import com.dking.crocapp.ui.util.tvFocusOutline
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -94,6 +95,7 @@ import com.dking.crocapp.croc.CrocEngine
 import com.dking.crocapp.ui.components.CompletedCheckBadge
 import com.dking.crocapp.ui.components.EngineBadge
 import com.dking.crocapp.ui.components.ReceiveCodeInputDialog
+import com.dking.crocapp.ui.components.completionSheen
 import com.dking.crocapp.ui.components.iconForFileName
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -678,6 +680,8 @@ private fun TransferStatusSection(
         ?: (state as? CrocTransferState.Completed)?.peerIp
     val shortFolder = receiveLocationLabel.substringAfterLast("/").ifBlank { receiveLocationLabel }
 
+    val heroScrollState = rememberScrollState()
+
     Column(
         modifier = modifier.fillMaxSize()
     ) {
@@ -686,7 +690,8 @@ private fun TransferStatusSection(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .tvDpadScrollable(heroScrollState)
+                .verticalScroll(heroScrollState)
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
@@ -760,7 +765,7 @@ private fun TransferStatusSection(
                                 ) {
                                     QrCodeImage(
                                         data = QrCodeParser.receiveDeepLink(activeCode),
-                                        size = if (isTv) 156.dp else 184.dp,
+                                        size = if (isTv) 136.dp else 184.dp,
                                         padding = 8.dp
                                     )
                                     Surface(
@@ -833,7 +838,7 @@ private fun TransferStatusSection(
 
                                 ExpressiveCircularProgressGauge(
                                     progress = animatedProgress,
-                                    size = if (isTv) 152.dp else 184.dp,
+                                    size = if (isTv) 128.dp else 184.dp,
                                     color = accentColor,
                                     strokeWidth = 9.dp,
                                     waveAmplitude = 3.5.dp
@@ -980,7 +985,9 @@ private fun TransferStatusSection(
                                 verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
                                 Surface(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .completionSheen(accentColor = accentColor),
                                     shape = MaterialTheme.shapes.large,
                                     color = MaterialTheme.colorScheme.surfaceContainerLow
                                 ) {
@@ -992,7 +999,12 @@ private fun TransferStatusSection(
                                             title = quickTransferTitle(state, isSending = isSending),
                                             detail = summaryDetail,
                                             accentColor = accentColor,
-                                            accentContainer = accentContainer
+                                            accentContainer = accentContainer,
+                                            checkColor = if (isSending) {
+                                                MaterialTheme.colorScheme.onPrimary
+                                            } else {
+                                                MaterialTheme.colorScheme.onTertiary
+                                            }
                                         )
                                     }
                                 }
@@ -1175,17 +1187,19 @@ private fun QuickCompletedBanner(
     title: String,
     detail: String,
     accentColor: Color,
-    accentContainer: Color
+    accentContainer: Color,
+    checkColor: Color = MaterialTheme.colorScheme.onPrimary
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         CompletedCheckBadge(
             accentColor = accentColor,
             accentContainer = accentContainer,
-            badgeSize = 52.dp
+            badgeSize = 54.dp,
+            checkColor = checkColor
         )
         Column(
             modifier = Modifier.weight(1f),

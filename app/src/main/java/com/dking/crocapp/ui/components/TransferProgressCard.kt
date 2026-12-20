@@ -95,7 +95,15 @@ fun TransferProgressCard(
         ?: (state as? CrocTransferState.Completed)?.peerIp
 
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (state is CrocTransferState.Completed) {
+                    Modifier.completionSheen(accentColor = accentColor)
+                } else {
+                    Modifier
+                }
+            ),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = MaterialTheme.shapes.large,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
@@ -347,31 +355,91 @@ fun TransferProgressCard(
 
                         is CrocTransferState.Completed -> {
                             val count = currentState.fileCount
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                CompletedCheckBadge(
-                                    accentColor = accentColor,
-                                    accentContainer = accentContainer,
-                                    badgeSize = 52.dp
-                                )
+                            val checkColor = if (isSending) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onTertiary
+                            }
+                            if (isSending) {
+                                // Balanced centered completion stage for SendScreen so Dismiss
+                                // sits in comfortable thumb reach while keeping sent files visible below
                                 Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp, bottom = 2.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
-                                    Text(
-                                        text = if (isSending) stringResource(R.string.transfer_upload_complete)
-                                        else stringResource(R.string.transfer_download_complete),
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Bold
+                                    CompletedCheckBadge(
+                                        accentColor = accentColor,
+                                        accentContainer = accentContainer,
+                                        badgeSize = 68.dp,
+                                        checkColor = checkColor
                                     )
-                                    Text(
-                                        text = "$count file${if (count != 1) "s" else ""} • ${formatBytes(currentState.totalBytes)}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.transfer_upload_complete),
+                                            style = MaterialTheme.typography.headlineSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        if (fileSummary.isNotBlank()) {
+                                            Text(
+                                                text = fileSummary,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        TelemetryCell(
+                                            label = "Files",
+                                            value = "$count ${if (count == 1) "file" else "files"}",
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TelemetryCell(
+                                            label = "Transferred",
+                                            value = formatBytes(currentState.totalBytes),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    CompletedCheckBadge(
+                                        accentColor = accentColor,
+                                        accentContainer = accentContainer,
+                                        badgeSize = 48.dp,
+                                        checkColor = checkColor
                                     )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.transfer_download_complete),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "$count file${if (count != 1) "s" else ""} • ${formatBytes(currentState.totalBytes)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                         }

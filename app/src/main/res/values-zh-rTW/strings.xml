@@ -520,4 +520,7 @@
     <string name="send_delivery_store_hint">加密雲端暫存提取</string>
     <string name="guide_sec_quick_saved_title">已儲存代碼捷徑</string>
     <string name="guide_sec_quick_saved_desc">在快捷頁面長按「接收」按鈕並滑動至已儲存的密碼短語，即可放開立即接收。</string>
+    <string name="transfer_verify_words_subtitle">連線前請確認對方裝置以相同順序顯示這兩個驗證詞。</string>
+    <string name="history_more_files_badge">+%1$d</string>
+    <string name="history_batch_files_count">此次傳輸包含 %1$d 個檔案</string>
 </resources>

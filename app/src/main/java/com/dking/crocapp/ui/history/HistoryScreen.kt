@@ -2,8 +2,16 @@ package com.dking.crocapp.ui.history
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +39,7 @@ import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
@@ -50,6 +59,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,10 +76,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -246,7 +258,7 @@ fun HistoryScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            if (uiState.transfers.isEmpty()) {
+            if (uiState.batches.isEmpty()) {
                 EmptyState(
                     icon = Icons.Rounded.History,
                     title = stringResource(R.string.history_empty_title),
@@ -254,24 +266,23 @@ fun HistoryScreen(
                 )
             } else {
                 LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.animateContentSize()
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(
-                        items = uiState.transfers,
+                        items = uiState.batches,
                         key = { it.id }
-                    ) { transfer ->
+                    ) { batch ->
                         CompactHistoryCard(
-                            transfer = transfer,
-                            onOpenTransfer = { openHistoryTransfer(context, transfer) },
+                            batch = batch,
+                            onOpenTransfer = { transfer -> openHistoryTransfer(context, transfer) },
                             onCodeSelected = onCodeSelected,
                             onCopyCode = {
-                                clipboardManager.setText(AnnotatedString(transfer.code))
+                                clipboardManager.setText(AnnotatedString(batch.primary.code))
                                 Toast.makeText(context, R.string.qr_code_copied, Toast.LENGTH_SHORT).show()
                             },
-                            onToggleFavorite = { viewModel.toggleFavorite(transfer) },
-                            onDelete = { viewModel.deleteTransfer(transfer) },
-                            onRevoke = { viewModel.revokeStoredTransfer(transfer) }
+                            onToggleFavorite = { viewModel.toggleFavorite(batch) },
+                            onDelete = { viewModel.deleteBatch(batch) },
+                            onRevoke = { viewModel.revokeStoredTransfer(batch.primary) }
                         )
                     }
 
@@ -286,23 +297,35 @@ fun HistoryScreen(
 
 @Composable
 private fun CompactHistoryCard(
-    transfer: TransferHistory,
-    onOpenTransfer: () -> Boolean,
+    batch: HistoryBatch,
+    onOpenTransfer: (TransferHistory) -> Boolean,
     onCodeSelected: (String) -> Unit,
     onCopyCode: () -> Unit,
     onToggleFavorite: () -> Unit,
     onDelete: () -> Unit,
     onRevoke: () -> Unit
 ) {
+    val transfer = batch.primary
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     var showMenu by remember { mutableStateOf(false) }
     var showQrDialog by remember { mutableStateOf(false) }
     var showRevokeDialog by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable(batch.id) { mutableStateOf(false) }
 
-    val canOpenTransfer = transfer.type == TransferType.RECEIVE && transfer.fileUri != null && transfer.mimeType != null
+    val canOpenSingle = !batch.isMultiFile &&
+        transfer.type == TransferType.RECEIVE &&
+        transfer.fileUri != null &&
+        transfer.mimeType != null
     val isExpired = transfer.expiresAt != null && System.currentTimeMillis() > transfer.expiresAt
     val isStoreActive = transfer.isStored && !transfer.isRevoked && !isExpired
+    val formattedTime = remember(transfer.timestamp) { formatTimestamp(transfer.timestamp) }
+    val formattedSize = remember(batch.totalSize) { formatBytes(batch.totalSize) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(200),
+        label = "historyExpandChevron"
+    )
 
     if (showQrDialog && !transfer.storeLink.isNullOrBlank()) {
         QrCodeExpandedDialog(
@@ -340,14 +363,15 @@ private fun CompactHistoryCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .tvFocusOutline(shape = MaterialTheme.shapes.large, focusedScale = 1.01f)
-            .animateContentSize(),
+            .tvFocusOutline(shape = MaterialTheme.shapes.large, focusedScale = 1.01f),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
         shape = MaterialTheme.shapes.large,
         onClick = {
-            if (transfer.isStored && !transfer.storeLink.isNullOrBlank()) {
+            if (batch.isMultiFile) {
+                expanded = !expanded
+            } else if (transfer.isStored && !transfer.storeLink.isNullOrBlank()) {
                 val sendIntent = Intent().apply {
                     action = Intent.ACTION_SEND
                     putExtra(Intent.EXTRA_TEXT, transfer.storeLink)
@@ -356,299 +380,431 @@ private fun CompactHistoryCard(
                 try {
                     context.startActivity(Intent.createChooser(sendIntent, null))
                 } catch (_: Exception) {}
-            } else if (canOpenTransfer) {
-                onOpenTransfer()
+            } else if (canOpenSingle) {
+                onOpenTransfer(transfer)
             } else {
                 onCodeSelected(transfer.code)
             }
         }
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Direction icon with tinted background
-            Box(
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(
-                        when {
-                            transfer.isStored && transfer.type == TransferType.RECEIVE -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
-                            transfer.isStored -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-                            transfer.type == TransferType.SEND -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                            else -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f)
-                        }
-                    ),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = when {
-                        transfer.isStored && transfer.type == TransferType.RECEIVE -> Icons.Rounded.CloudDownload
-                        transfer.isStored -> Icons.Rounded.CloudUpload
-                        transfer.type == TransferType.SEND -> Icons.Rounded.Upload
-                        else -> Icons.Rounded.Download
-                    },
-                    contentDescription = null,
-                    tint = when {
-                        transfer.isStored && transfer.type == TransferType.RECEIVE -> MaterialTheme.colorScheme.secondary
-                        transfer.isStored -> MaterialTheme.colorScheme.primary
-                        transfer.type == TransferType.SEND -> MaterialTheme.colorScheme.primary
-                        else -> MaterialTheme.colorScheme.tertiary
-                    },
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            // 2-line info
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                // Direction icon with tinted background
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                transfer.isStored && transfer.type == TransferType.RECEIVE -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                                transfer.isStored -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                transfer.type == TransferType.SEND -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                else -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f)
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = iconForFileName(transfer.fileName),
+                        imageVector = when {
+                            transfer.isStored && transfer.type == TransferType.RECEIVE -> Icons.Rounded.CloudDownload
+                            transfer.isStored -> Icons.Rounded.CloudUpload
+                            transfer.type == TransferType.SEND -> Icons.Rounded.Upload
+                            else -> Icons.Rounded.Download
+                        },
                         contentDescription = null,
-                        modifier = Modifier.size(15.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = when {
+                            transfer.isStored && transfer.type == TransferType.RECEIVE -> MaterialTheme.colorScheme.secondary
+                            transfer.isStored -> MaterialTheme.colorScheme.primary
+                            transfer.type == TransferType.SEND -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.tertiary
+                        },
+                        modifier = Modifier.size(20.dp)
                     )
-                    Text(
-                        text = transfer.fileName,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (transfer.isFavorite) {
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                // 2-line info
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Icon(
-                            Icons.Rounded.Star,
+                            imageVector = iconForFileName(transfer.fileName),
                             contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.primary
+                            modifier = Modifier.size(15.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = transfer.fileName,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (batch.isMultiFile) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.history_more_files_badge, batch.items.size - 1),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        if (batch.isFavorite) {
+                            Icon(
+                                Icons.Rounded.Star,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        if (transfer.isStored) {
+                            when {
+                                transfer.type == TransferType.RECEIVE -> {
+                                    Text(
+                                        text = stringResource(R.string.history_badge_received),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+                                transfer.isRevoked -> {
+                                    Text(
+                                        text = stringResource(R.string.store_revoked_badge),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                isExpired -> {
+                                    Text(
+                                        text = stringResource(R.string.store_expired_badge),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.outline
+                                    )
+                                }
+                                else -> {
+                                    val expText = formatExpiration(transfer.expiresAt)
+                                    Text(
+                                        text = if (expText.isNotBlank()) stringResource(R.string.store_expires_in, expText) else stringResource(R.string.history_badge_stored),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (transfer.isStored && !transfer.storeToken.isNullOrBlank()) transfer.storeToken else transfer.code,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Text(
+                            text = "•",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.outline
+                        )
+                        Text(
+                            text = formattedSize,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.outline
+                        )
+                        Text(
+                            text = "•",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.outline
+                        )
+                        Text(
+                            text = formattedTime,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.outline
                         )
                     }
-                    if (transfer.isStored) {
-                        when {
-                            transfer.type == TransferType.RECEIVE -> {
-                                Text(
-                                    text = stringResource(R.string.history_badge_received),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
-                            }
-                            transfer.isRevoked -> {
-                                Text(
-                                    text = stringResource(R.string.store_revoked_badge),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-                            isExpired -> {
-                                Text(
-                                    text = stringResource(R.string.store_expired_badge),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.outline
-                                )
-                            }
-                            else -> {
-                                val expText = formatExpiration(transfer.expiresAt)
-                                Text(
-                                    text = if (expText.isNotBlank()) stringResource(R.string.store_expires_in, expText) else stringResource(R.string.history_badge_stored),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
+                }
+
+                if (batch.isMultiFile) {
+                    IconButton(
+                        onClick = { expanded = !expanded },
+                        modifier = Modifier
+                            .size(34.dp)
+                            .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .rotate(chevronRotation),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (transfer.isStored && !transfer.storeToken.isNullOrBlank()) transfer.storeToken else transfer.code,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Text(
-                        text = "•",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.outline
-                    )
-                    Text(
-                        text = formatBytes(transfer.fileSize),
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.outline
-                    )
-                    Text(
-                        text = "•",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.outline
-                    )
-                    Text(
-                        text = formatTimestamp(transfer.timestamp),
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.outline
-                    )
-                }
-            }
 
-            // 3-dot menu
-            Box {
-                IconButton(
-                    onClick = { showMenu = true },
-                    modifier = Modifier
-                        .size(36.dp)
-                        .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
-                ) {
-                    Icon(
-                        Icons.Rounded.MoreVert,
-                        contentDescription = stringResource(R.string.history_more_options),
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                DropdownMenu(
-                    expanded = showMenu,
-                    onDismissRequest = { showMenu = false }
-                ) {
-                    if (transfer.isStored) {
-                        if (!transfer.storeLink.isNullOrBlank()) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.store_copy_link)) },
-                                onClick = {
-                                    showMenu = false
-                                    clipboardManager.setText(AnnotatedString(transfer.storeLink))
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(20.dp))
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.store_share_link)) },
-                                onClick = {
-                                    showMenu = false
-                                    val sendIntent = Intent().apply {
-                                        action = Intent.ACTION_SEND
-                                        putExtra(Intent.EXTRA_TEXT, transfer.storeLink)
-                                        type = "text/plain"
+                // 3-dot menu
+                Box {
+                    IconButton(
+                        onClick = { showMenu = true },
+                        modifier = Modifier
+                            .size(36.dp)
+                            .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                    ) {
+                        Icon(
+                            Icons.Rounded.MoreVert,
+                            contentDescription = stringResource(R.string.history_more_options),
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false }
+                    ) {
+                        if (transfer.isStored) {
+                            if (!transfer.storeLink.isNullOrBlank()) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.store_copy_link)) },
+                                    onClick = {
+                                        showMenu = false
+                                        clipboardManager.setText(AnnotatedString(transfer.storeLink))
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(20.dp))
                                     }
-                                    context.startActivity(Intent.createChooser(sendIntent, null))
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(20.dp))
-                                }
-                            )
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.store_share_link)) },
+                                    onClick = {
+                                        showMenu = false
+                                        val sendIntent = Intent().apply {
+                                            action = Intent.ACTION_SEND
+                                            putExtra(Intent.EXTRA_TEXT, transfer.storeLink)
+                                            type = "text/plain"
+                                        }
+                                        context.startActivity(Intent.createChooser(sendIntent, null))
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(20.dp))
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.store_qr_code)) },
+                                    onClick = {
+                                        showMenu = false
+                                        showQrDialog = true
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(20.dp))
+                                    }
+                                )
+                            }
+                            if (!transfer.storeToken.isNullOrBlank()) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.store_copy_token)) },
+                                    onClick = {
+                                        showMenu = false
+                                        clipboardManager.setText(AnnotatedString(transfer.storeToken))
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(20.dp))
+                                    }
+                                )
+                            }
+                            if (isStoreActive && !transfer.storeId.isNullOrBlank()) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.store_revoke_action)) },
+                                    onClick = {
+                                        showMenu = false
+                                        showRevokeDialog = true
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.Block,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp),
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                )
+                            }
+                        } else {
                             DropdownMenuItem(
-                                text = { Text(stringResource(R.string.store_qr_code)) },
+                                text = { Text(if (canOpenSingle) stringResource(R.string.history_open_file) else stringResource(R.string.history_use_code)) },
                                 onClick = {
                                     showMenu = false
-                                    showQrDialog = true
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(20.dp))
-                                }
-                            )
-                        }
-                        if (!transfer.storeToken.isNullOrBlank()) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.store_copy_token)) },
-                                onClick = {
-                                    showMenu = false
-                                    clipboardManager.setText(AnnotatedString(transfer.storeToken))
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(20.dp))
-                                }
-                            )
-                        }
-                        if (isStoreActive && !transfer.storeId.isNullOrBlank()) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.store_revoke_action)) },
-                                onClick = {
-                                    showMenu = false
-                                    showRevokeDialog = true
+                                    if (canOpenSingle) {
+                                        onOpenTransfer(transfer)
+                                    } else {
+                                        onCodeSelected(transfer.code)
+                                    }
                                 },
                                 leadingIcon = {
                                     Icon(
-                                        Icons.Rounded.Block,
+                                        if (canOpenSingle) Icons.Rounded.FolderOpen else Icons.Rounded.Download,
                                         contentDescription = null,
-                                        modifier = Modifier.size(20.dp),
-                                        tint = MaterialTheme.colorScheme.error
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.history_copy_code)) },
+                                onClick = {
+                                    showMenu = false
+                                    onCopyCode()
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(20.dp))
+                                }
+                            )
                         }
-                    } else {
                         DropdownMenuItem(
-                            text = { Text(if (canOpenTransfer) stringResource(R.string.history_open_file) else stringResource(R.string.history_use_code)) },
+                            text = { Text(if (batch.isFavorite) stringResource(R.string.history_unfavorite) else stringResource(R.string.history_favorite)) },
                             onClick = {
                                 showMenu = false
-                                if (canOpenTransfer) {
-                                    onOpenTransfer()
-                                } else {
-                                    onCodeSelected(transfer.code)
-                                }
+                                onToggleFavorite()
                             },
                             leadingIcon = {
                                 Icon(
-                                    if (canOpenTransfer) Icons.Rounded.FolderOpen else Icons.Rounded.Download,
+                                    if (batch.isFavorite) Icons.Rounded.Star else Icons.Outlined.Star,
                                     contentDescription = null,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.history_copy_code)) },
+                            text = { Text(stringResource(R.string.action_delete)) },
                             onClick = {
                                 showMenu = false
-                                onCopyCode()
+                                onDelete()
                             },
                             leadingIcon = {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Icon(
+                                    Icons.Rounded.Delete,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = MaterialTheme.colorScheme.error
+                                )
                             }
                         )
                     }
-                    DropdownMenuItem(
-                        text = { Text(if (transfer.isFavorite) stringResource(R.string.history_unfavorite) else stringResource(R.string.history_favorite)) },
-                        onClick = {
-                            showMenu = false
-                            onToggleFavorite()
-                        },
-                        leadingIcon = {
-                            Icon(
-                                if (transfer.isFavorite) Icons.Rounded.Star else Icons.Outlined.Star,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                }
+            }
+
+            // Expandable batch file list for multi-file transfers
+            AnimatedVisibility(
+                visible = batch.isMultiFile && expanded,
+                enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+                exit = shrinkVertically(tween(180)) + fadeOut(tween(130))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
                     )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.action_delete)) },
-                        onClick = {
-                            showMenu = false
-                            onDelete()
-                        },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Rounded.Delete,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                        }
+                    Text(
+                        text = stringResource(R.string.history_batch_files_count, batch.items.size),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp)
                     )
+                    batch.items.forEach { fileEntry ->
+                        val canOpenItem = fileEntry.type == TransferType.RECEIVE &&
+                            fileEntry.fileUri != null &&
+                            fileEntry.mimeType != null
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (canOpenItem) {
+                                        Modifier
+                                            .clickable { onOpenTransfer(fileEntry) }
+                                            .tvFocusOutline(shape = MaterialTheme.shapes.medium)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = iconForFileName(fileEntry.fileName),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp),
+                                    tint = if (canOpenItem) {
+                                        MaterialTheme.colorScheme.tertiary
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    }
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = fileEntry.fileName,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val sub = if (canOpenItem && !fileEntry.savedLocation.isNullOrBlank()) {
+                                        fileEntry.savedLocation
+                                    } else if (fileEntry.fileSize > 0L) {
+                                        formatBytes(fileEntry.fileSize)
+                                    } else ""
+                                    if (sub.isNotBlank()) {
+                                        Text(
+                                            text = sub,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                if (canOpenItem) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.FolderOpen,
+                                        contentDescription = stringResource(R.string.history_open_file),
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.tertiary
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

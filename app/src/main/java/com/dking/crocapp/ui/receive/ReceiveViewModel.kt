@@ -15,6 +15,7 @@ import com.dking.crocapp.data.db.TransferStatus
 import com.dking.crocapp.data.db.TransferType
 import com.dking.crocapp.data.preferences.UserPreferencesRepository
 import com.dking.crocapp.util.QrCodeParser
+import com.dking.crocapp.ui.util.resolveTreeFolderLabel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -227,9 +228,7 @@ class ReceiveViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun setSessionOverrideLocation(uri: Uri) {
-        val label = try {
-            uri.lastPathSegment?.replace(":", "/") ?: "Custom folder"
-        } catch (_: Exception) { "Custom folder" }
+        val label = resolveTreeFolderLabel(getApplication(), uri)
         _uiState.update {
             it.copy(
                 sessionOverrideUri = uri,
@@ -249,13 +248,7 @@ class ReceiveViewModel(application: Application) : AndroidViewModel(application)
 
     private fun resolveLocationLabel(overrideUri: Uri?, settingsUri: String): String {
         val uri = overrideUri ?: settingsUri.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
-        return if (uri != null) {
-            try {
-                uri.lastPathSegment?.replace(":", "/") ?: "Custom folder"
-            } catch (_: Exception) { "Custom folder" }
-        } else {
-            "Downloads/croc-received"
-        }
+        return resolveTreeFolderLabel(getApplication(), uri)
     }
 
     private suspend fun saveToHistory(

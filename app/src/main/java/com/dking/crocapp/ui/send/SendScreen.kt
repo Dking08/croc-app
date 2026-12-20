@@ -167,6 +167,7 @@ import com.dking.crocapp.ui.components.progressBorder
 import com.dking.crocapp.ui.util.hasRealDocumentPicker
 import com.dking.crocapp.ui.util.preventParentPagerSwipe
 import com.dking.crocapp.ui.util.rememberIsTvDevice
+import com.dking.crocapp.ui.util.tvDpadScrollable
 import com.dking.crocapp.ui.util.safeLaunchPicker
 import com.dking.crocapp.ui.util.tvFocusOutline
 import java.io.File
@@ -381,7 +382,6 @@ fun SendScreen(
                 .padding(paddingValues)
                 .imePadding()
                 .verticalScroll(scrollState)
-                .animateContentSize()
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -798,7 +798,11 @@ fun SendScreen(
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 clipboardManager.setText(AnnotatedString(code))
                                 Toast.makeText(context, R.string.qr_code_copied, Toast.LENGTH_SHORT).show()
-                            }
+                            },
+                            modifier = Modifier.tvDpadScrollable(
+                                scrollState = scrollState,
+                                shape = MaterialTheme.shapes.large
+                            )
                         )
                         if (isTransferFinished) {
                             FilledTonalButton(

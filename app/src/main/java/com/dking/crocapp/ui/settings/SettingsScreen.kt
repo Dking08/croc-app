@@ -100,6 +100,7 @@ import com.dking.crocapp.ui.components.TvEditableFieldRow
 import com.dking.crocapp.ui.components.TvTextEditDialog
 import com.dking.crocapp.ui.util.hasRealDocumentPicker
 import com.dking.crocapp.ui.util.rememberIsTvDevice
+import com.dking.crocapp.ui.util.resolveTreeFolderLabel
 import com.dking.crocapp.ui.util.safeLaunchPicker
 import com.dking.crocapp.ui.util.tvFocusOutline
 import com.dking.crocapp.ui.util.tvFocusableInfo
@@ -473,15 +474,14 @@ fun SettingsScreen(
                 val currentUri = prefs.receiveLocationUri
                 val customFolderLabel = stringResource(R.string.settings_receive_location_custom)
                 val defaultLabel = stringResource(R.string.settings_receive_location_default)
-                val displayPath = if (currentUri.isNotBlank()) {
-                    try {
-                        val uri = Uri.parse(currentUri)
-                        uri.lastPathSegment?.replace(":", "/") ?: customFolderLabel
-                    } catch (_: Exception) {
-                        customFolderLabel
-                    }
-                } else {
-                    defaultLabel
+                val displayPath = remember(currentUri, customFolderLabel, defaultLabel) {
+                    val parsed = currentUri.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                    resolveTreeFolderLabel(
+                        context = context,
+                        treeUri = parsed,
+                        defaultLabel = defaultLabel,
+                        fallbackLabel = customFolderLabel
+                    )
                 }
 
                 Text(

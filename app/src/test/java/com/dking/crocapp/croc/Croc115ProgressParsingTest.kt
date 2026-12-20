@@ -1,6 +1,10 @@
 package com.dking.crocapp.croc
 
+import com.dking.crocapp.data.db.TransferHistory
+import com.dking.crocapp.data.db.TransferStatus
+import com.dking.crocapp.data.db.TransferType
 import com.dking.crocapp.data.preferences.UserPreferencesRepository.CrocPreferences
+import com.dking.crocapp.ui.history.HistoryViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -397,5 +401,28 @@ class Croc115ProgressParsingTest {
         val eofMessage = CrocProcess.formatErrorMessage(1, listOf("read tcp: unexpected EOF"))
         assertTrue(eofMessage.contains("EOF", ignoreCase = true))
         assertTrue(eofMessage.contains("try again", ignoreCase = true))
+    }
+
+    @Test
+    fun testGroupTransfers_batchesMultiFileTransfersAndPreservesSeparateRuns() {
+        val t0 = 1_700_000_000_000L
+        val entries = listOf(
+            // Batch 1: 2 files sent together
+            TransferHistory(id = 1, code = "1234-cat-dog", type = TransferType.SEND, fileName = "a.jpg", fileSize = 100L, timestamp = t0),
+            TransferHistory(id = 2, code = "1234-cat-dog", type = TransferType.SEND, fileName = "b.jpg", fileSize = 250L, timestamp = t0 - 200L),
+            // Separate earlier receive batch with same code (legacy duplicate totalBytes on each row)
+            TransferHistory(id = 3, code = "1234-cat-dog", type = TransferType.RECEIVE, fileName = "c.pdf", fileSize = 500L, timestamp = t0 - 30_000L),
+            TransferHistory(id = 4, code = "1234-cat-dog", type = TransferType.RECEIVE, fileName = "d.pdf", fileSize = 500L, timestamp = t0 - 30_100L),
+            // Stored transfer remains separate
+            TransferHistory(id = 5, code = "tok", type = TransferType.SEND, fileName = "e.zip", fileSize = 900L, timestamp = t0 - 60_000L, isStored = true, status = TransferStatus.COMPLETED)
+        )
+
+        val batches = HistoryViewModel.groupTransfers(entries)
+        assertEquals(3, batches.size)
+        assertEquals(2, batches[0].items.size)
+        assertEquals(350L, batches[0].totalSize)
+        assertEquals(2, batches[1].items.size)
+        assertEquals(500L, batches[1].totalSize)
+        assertEquals(1, batches[2].items.size)
     }
 }

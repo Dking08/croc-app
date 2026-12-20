@@ -18,9 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,9 +25,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
@@ -244,113 +244,176 @@ fun ExpressiveCircularProgressGauge(
 }
 
 /**
- * Celebratory one-shot completion check badge: springs into view, draws the checkmark stroke
- * smoothly, and emits an unclipped radial ring & spark burst.
+ * Tactile dual-arc lock emblem: two symmetrical outer arcs rotate into alignment to lock
+ * the circular seal as the inner disc settles and draws the checkmark stroke cleanly.
  */
 @Composable
 fun CompletedCheckBadge(
     accentColor: Color,
     accentContainer: Color,
     modifier: Modifier = Modifier,
-    badgeSize: Dp = 50.dp
+    badgeSize: Dp = 48.dp,
+    checkColor: Color = MaterialTheme.colorScheme.onPrimary
 ) {
-    val popScale = remember { Animatable(0.35f) }
-    val checkProgress = remember { Animatable(0f) }
-    val burstProgress = remember { Animatable(0f) }
+    val lockRotation = remember { Animatable(-65f) }
+    val ringMerge = remember { Animatable(0f) }
+    val sealReveal = remember { Animatable(0f) }
+    val checkTrim = remember { Animatable(0f) }
+    val settleScale = remember { Animatable(0.86f) }
 
     LaunchedEffect(Unit) {
-        delay(80)
+        delay(50)
         launch {
-            popScale.animateTo(
+            lockRotation.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing)
+            )
+        }
+        launch {
+            ringMerge.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
+            )
+        }
+        launch {
+            delay(130)
+            sealReveal.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+            )
+        }
+        launch {
+            delay(130)
+            settleScale.animateTo(
                 targetValue = 1f,
                 animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    dampingRatio = 0.78f,
                     stiffness = 380f
                 )
             )
         }
         launch {
-            delay(90)
-            checkProgress.animateTo(
+            delay(200)
+            checkTrim.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
-            )
-        }
-        launch {
-            burstProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
             )
         }
     }
 
-    Box(
-        modifier = modifier.size(badgeSize),
-        contentAlignment = Alignment.Center
+    Canvas(
+        modifier = modifier
+            .size(badgeSize)
+            .graphicsLayer {
+                scaleX = settleScale.value
+                scaleY = settleScale.value
+            }
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val burst = burstProgress.value
-            if (burst in 0.01f..0.99f) {
-                val baseR = size.minDimension / 2f
-                drawCircle(
-                    color = accentColor.copy(alpha = (1f - burst) * 0.55f),
-                    radius = baseR * (1f + 0.72f * burst),
-                    style = Stroke(width = 2.4.dp.toPx())
-                )
-                val rayCount = 8
-                val innerR = baseR * (1.08f + 0.48f * burst)
-                val rayLen = 6.dp.toPx() * (1f - burst)
-                for (i in 0 until rayCount) {
-                    val rad = (i * (360f / rayCount) - 90f) * PI.toFloat() / 180f
-                    val cosA = cos(rad)
-                    val sinA = sin(rad)
-                    drawLine(
-                        color = accentColor.copy(alpha = (1f - burst) * 0.75f),
-                        start = Offset(center.x + innerR * cosA, center.y + innerR * sinA),
-                        end = Offset(center.x + (innerR + rayLen) * cosA, center.y + (innerR + rayLen) * sinA),
-                        strokeWidth = 2.4.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                }
-            }
-        }
-        Canvas(
-            modifier = Modifier
-                .size(badgeSize)
-                .graphicsLayer {
-                    scaleX = popScale.value
-                    scaleY = popScale.value
-                }
-        ) {
-            val radius = size.minDimension / 2f
-            drawCircle(color = accentContainer, radius = radius)
+        val diameter = size.minDimension
+        val strokePx = (diameter * 0.055f).coerceIn(2.dp.toPx(), 3.5.dp.toPx())
+        val inset = strokePx / 2f
+
+        // Tonal backing disc
+        drawCircle(
+            color = accentContainer.copy(alpha = 0.65f),
+            radius = diameter / 2f - inset
+        )
+
+        // Two symmetrical outer arcs rotating into a closed locked seal
+        val merge = ringMerge.value.coerceIn(0f, 1f)
+        val arcSpan = 120f + 60f * merge
+        val rot = lockRotation.value
+        val arcTopLeft = Offset(inset, inset)
+        val arcSize = Size(diameter - strokePx, diameter - strokePx)
+        drawArc(
+            color = accentColor,
+            startAngle = -90f + rot,
+            sweepAngle = arcSpan,
+            useCenter = false,
+            topLeft = arcTopLeft,
+            size = arcSize,
+            style = Stroke(width = strokePx, cap = StrokeCap.Round)
+        )
+        drawArc(
+            color = accentColor,
+            startAngle = 90f + rot,
+            sweepAngle = arcSpan,
+            useCenter = false,
+            topLeft = arcTopLeft,
+            size = arcSize,
+            style = Stroke(width = strokePx, cap = StrokeCap.Round)
+        )
+
+        // Inner solid seal disc settling inside the locked perimeter
+        val fill = sealReveal.value.coerceIn(0f, 1f)
+        if (fill > 0f) {
+            val innerMaxR = diameter / 2f - strokePx * 1.45f
             drawCircle(
-                color = accentColor.copy(alpha = 0.28f),
-                radius = radius - 1.dp.toPx(),
-                style = Stroke(width = 1.5.dp.toPx())
+                color = accentColor.copy(alpha = fill),
+                radius = innerMaxR * (0.78f + 0.22f * fill)
             )
-            val check = checkProgress.value
-            if (check > 0f) {
-                val w = size.width
-                val h = size.height
-                val fullPath = Path().apply {
-                    moveTo(w * 0.30f, h * 0.52f)
-                    lineTo(w * 0.44f, h * 0.66f)
-                    lineTo(w * 0.72f, h * 0.36f)
-                }
-                val partialPath = Path()
-                val measure = PathMeasure().apply { setPath(fullPath, false) }
-                measure.getSegment(0f, measure.length * check.coerceIn(0f, 1f), partialPath, true)
-                drawPath(
-                    path = partialPath,
-                    color = accentColor,
-                    style = Stroke(
-                        width = 3.2.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round
-                    )
-                )
+        }
+
+        // Vector checkmark drawn smoothly once sealed
+        val check = checkTrim.value.coerceIn(0f, 1f)
+        if (check > 0f) {
+            val w = size.width
+            val h = size.height
+            val fullPath = Path().apply {
+                moveTo(w * 0.31f, h * 0.51f)
+                lineTo(w * 0.44f, h * 0.64f)
+                lineTo(w * 0.70f, h * 0.37f)
             }
+            val drawnPath = Path()
+            val measure = PathMeasure().apply { setPath(fullPath, false) }
+            measure.getSegment(0f, measure.length * check, drawnPath, true)
+            drawPath(
+                path = drawnPath,
+                color = checkColor,
+                style = Stroke(
+                    width = (diameter * 0.06f).coerceIn(2.4.dp.toPx(), 4.dp.toPx()),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+            )
+        }
+    }
+}
+
+/**
+ * Single-pass subtle specular sheen that glides once across a completed surface card.
+ */
+fun Modifier.completionSheen(
+    accentColor: Color
+): Modifier = composed {
+    val progress = remember { Animatable(-0.4f) }
+    LaunchedEffect(Unit) {
+        delay(220)
+        progress.animateTo(
+            targetValue = 1.4f,
+            animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing)
+        )
+    }
+
+    drawWithContent {
+        drawContent()
+        val p = progress.value
+        if (p in -0.35f..1.35f) {
+            val width = size.width
+            val height = size.height
+            val bandStart = width * p - width * 0.25f
+            val bandEnd = bandStart + width * 0.55f
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        accentColor.copy(alpha = 0.08f),
+                        Color.Transparent
+                    ),
+                    start = Offset(bandStart, 0f),
+                    end = Offset(bandEnd, height)
+                )
+            )
         }
     }
 }
