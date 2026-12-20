@@ -77,18 +77,18 @@ But `croc-gui` is older, written in Go, and lacks a number of features and UX im
 
 - All croc engine features and options
 - Quick send and quick receive flows
-- Send files or clipboard text
-- QR code generation for fast pairing
-- QR scanning for receive
-- Saved send and receive codes
-- Transfer history and favorites
-- Android share-sheet support
-- Support deep-links
-- Material 3 UI designed specifically for Android
+- Send files, folders, or clipboard text
+- Encrypted Store Mode uploads for browser pickup
+- QR code generation and scanning
+- Saved codes (including hold-and-slide quick receive)
+- Grouped transfer history and favorites
+- Android share-sheet and deep-link support
+- Android TV & D-pad support
+- Material 3 Expressive UI designed for Android
 
 ## Current version
 
-- Version name: `6.1.0`
+- Version name: `6.7.0`
 
 ## Project status
 

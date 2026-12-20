@@ -1,0 +1,10 @@
+Changes Made:
+
+1. UI/UX overhaul across Quick, Send, Receive, and History screens
+2. TV Support!
+3. New expressive wavy progress bars, circular gauges, and transfer completion animation - UX maxxing
+4. Hold-and-slide Saved Codes dock on Quick Receive
+5. Grouped multi-file transfer history with expandable file lists and file-type icons
+6. Fixes for QR scan navigation, folder naming, and UI performance
+7. Bump croc version to v11.7.2
+8. And bug fixes!
