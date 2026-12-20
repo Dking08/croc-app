@@ -107,7 +107,7 @@ fun registerCrocBuildTask(
 
 val buildCrocAndroidArm64 = registerCrocBuildTask(
     taskName = "buildCrocAndroidArm64",
-    taskDescription = "Build croc v11.7.2 for Android arm64 from vendored source.",
+    taskDescription = "Build croc v11.7.4 for Android arm64 from vendored source.",
     sourceDir = crocSourceDir,
     outputDir = crocArm64OutputDir,
     outputFile = crocArm64OutputFile,
@@ -118,7 +118,7 @@ val buildCrocAndroidArm64 = registerCrocBuildTask(
 
 val buildCrocLegacyAndroidArm64 = registerCrocBuildTask(
     taskName = "buildCrocLegacyAndroidArm64",
-    taskDescription = "Build croc v10.6.0 for Android arm64 from vendored source.",
+    taskDescription = "Build croc v11.7.4 for Android arm64 from vendored source.",
     sourceDir = crocLegacySourceDir,
     outputDir = crocArm64OutputDir,
     outputFile = crocLegacyArm64OutputFile,

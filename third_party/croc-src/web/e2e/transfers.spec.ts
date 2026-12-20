@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -191,8 +191,8 @@ async function prepareWebSender(
   return panel;
 }
 
-async function readGeneratedSecret(panel: Locator) {
-  const link = panel.getByRole("textbox", { name: "Share link", exact: true });
+async function readGeneratedSecret(panel: Locator, linkLabel = "Share link") {
+  const link = panel.getByRole("textbox", { name: linkLabel, exact: true });
   await expect(link).toHaveValue(/[?&]code=[a-z]+(?:-[a-z]+){2,5}(?:&|$)/);
   return new URL(await link.inputValue()).searchParams.get("code")!;
 }
@@ -280,6 +280,13 @@ test("publishes rich metadata and project links", async ({ page }) => {
     Object.defineProperty(navigator, "platform", {
       configurable: true,
       value: "MacIntel",
+    });
+    Object.defineProperty(navigator, "userAgentData", {
+      configurable: true,
+      value: {
+        platform: "macOS",
+        getHighEntropyValues: async () => ({ architecture: "x86", bitness: "64" }),
+      },
     });
   });
   await page.route(
@@ -522,7 +529,7 @@ test("publishes rich metadata and project links", async ({ page }) => {
   const receivePanel = page.locator(".receive-panel");
   await expect(
     receivePanel.getByRole("button", { name: "Receive", exact: true }),
-  ).toHaveCSS("font-size", "12px");
+  ).toHaveCSS("font-size", "14px");
   await expect(
     receivePanel.getByText(
       "Enter a croc code or encrypted stored link. Review before saving or displaying.",
@@ -534,6 +541,7 @@ test("publishes rich metadata and project links", async ({ page }) => {
   await expect(
     page.locator('a[href="https://example.test/croc-macos-intel"]'),
   ).toBeVisible();
+  await page.getByText("Other macOS builds", { exact: true }).click();
   await expect(
     page.locator('a[href="https://example.test/croc-macos-arm"]'),
   ).toBeVisible();
@@ -679,6 +687,7 @@ test("task navigation keeps secondary controls in the footer", async ({ page }) 
 });
 
 test("copying the share link shows confirmation", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   await configurePage(page);
   await page.evaluate(() => {
     const writes: string[] = [];
@@ -927,6 +936,7 @@ for (const content of ["files", "text"] as const) {
     const secret = await readGeneratedSecret(panel);
     expect(secret).toMatch(/^[a-z]{8}-[a-z]{8}-[a-z]{8}$/);
     expect(new URL(await panel.getByLabel("Share link", { exact: true }).inputValue()).searchParams.get("code")).toBe(secret);
+    await expect(panel.getByRole("heading", { name: "Waiting for recipient…" })).toBeVisible();
     await panel.getByRole("button", { name: "Show QR code" }).click();
     await expect(panel.getByRole("region", { name: "Receiver QR code" })).toBeVisible();
 
@@ -1484,9 +1494,11 @@ test("CLI → Web rejects a wrong password before offering metadata", async ({
 test("cancels a pending handshake and starts another receive without reloading", async ({
   page,
 }) => {
-  await configurePage(page);
-  for (const code of ["4321-first-session", "4322-next-session"]) {
-    const panel = await connectWebReceiver(page, code);
+  // Pin the test relay so the receiver reaches the peer handshake even
+  // though this case deliberately never starts a sender.
+  await configurePage(page, `/?relay=${encodeURIComponent(relayAddress)}`);
+  for (const session of ["first", "next"]) {
+    const panel = await connectWebReceiver(page, `${randomUUID().slice(0, 8)}-${session}-session`);
     await expect(panel).toContainText("Authenticating code");
     await panel.getByRole("button", { name: "Cancel receive" }).click();
     await expect(panel).toContainText(/cancelled/i);
@@ -1751,7 +1763,7 @@ for (const [label, oldBrowser, oldCLI] of [
         await panel.getByRole("button", { name: "Send 4 files" }).click();
         cli = runCroc(
           [...commonCLIArgs(), "--debug", "--out", destination],
-          await readGeneratedSecret(panel),
+          await readGeneratedSecret(panel, oldBrowser ? "Browser link" : "Share link"),
           config,
           binary,
         );
@@ -1807,7 +1819,7 @@ for (const oldSender of [true, false])
       await send.getByRole("button", { name: "Send 4 files" }).click();
       const receive = await connectWebReceiver(
         receiver,
-        await readGeneratedSecret(send),
+        await readGeneratedSecret(send, oldSender ? "Browser link" : "Share link"),
       );
       const downloads = await acceptAsDownloads(receiver, receive);
       await Promise.all([
@@ -1972,7 +1984,7 @@ test("small-file bundles cancel an active payload and retry without reloading", 
         ),
       )
       .toBe(true);
-    await send.getByRole("button", { name: "Cancel send" }).click();
+    await send.getByRole("button", { name: "Cancel transfer", exact: true }).click();
     const cancelReceive = receive.getByRole("button", { name: "Cancel receive" });
     // The sender's cancellation can remove this button between locating and
     // clicking it. Either a local click or peer shutdown ends the receive.

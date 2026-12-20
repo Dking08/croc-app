@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 )
 
@@ -119,7 +120,12 @@ func parsePatch(patch []byte) ([]patchOperation, error) {
 				}
 				op.from = m.Value.Value.(Literal).String()
 			case "value":
-				m.Value.BeforeExtra = obj.beforeExtraAt(j + 0).extractLeadingComments(true)
+				leading := obj.beforeExtraAt(j + 0).extractLeadingComments(true)
+				// Comments between the colon and value belong to the value too.
+				if m.Value.BeforeExtra.hasComment() {
+					leading = append(leading, m.Value.BeforeExtra...)
+				}
+				m.Value.BeforeExtra = leading
 				m.Value.AfterExtra = obj.beforeExtraAt(j + 1).extractTrailingcomments(true)
 				op.value = m.Value
 			}
@@ -156,6 +162,16 @@ func (v *Value) patchAdd(i int, op patchOperation) error {
 				comp.Members[s.idx].Name.Value = String(s.name)
 			}
 		case *Array:
+			// RFC 6902, section 4.1: the index must not be greater than
+			// the number of elements. An index equal to the length, and
+			// the "-" token, append. find reports every missing index as
+			// the array length, so compare the requested index with it.
+			if s.name != "-" {
+				n, nerr := strconv.ParseUint(s.name, 10, 0)
+				if nerr != nil || uint64(s.idx) != n {
+					return fmt.Errorf("hujson: patch operation %d: array index %s is greater than the array length", i, s.name)
+				}
+			}
 			insertAt(comp, s.idx, op.value)
 		}
 	}
@@ -168,6 +184,10 @@ func (v *Value) patchRemoveOrReplace(i int, op patchOperation) error {
 		return fmt.Errorf("hujson: patch operation %d: %v", i, err)
 	}
 	if s.parent == nil {
+		if op.op == "replace" {
+			*v = op.value
+			return nil
+		}
 		return fmt.Errorf("hujson: patch operation %d: cannot %s root value", i, op.op)
 	}
 	switch op.op {
@@ -225,17 +245,14 @@ func equalValue(x, y Value) bool {
 	//	* It fails to precisely compare integers beyond ±2⁵³.
 	//	* It cannot handle values greater than ±math.MaxFloat64.
 	//	* Comparison of objects with duplicate names has undefined behavior.
-	unmarshal := func(v Value) (vi interface{}) {
+	unmarshal := func(v Value) (vi interface{}, ok bool) {
 		v = v.Clone()
 		v.Standardize()
-		if json.Unmarshal(v.Pack(), &vi) != nil {
-			return nil
-		}
-		return vi
+		return vi, json.Unmarshal(v.Pack(), &vi) == nil
 	}
-	vx := unmarshal(x)
-	vy := unmarshal(y)
-	return reflect.DeepEqual(vx, vy) && vx != nil && vy != nil
+	vx, okx := unmarshal(x)
+	vy, oky := unmarshal(y)
+	return okx && oky && reflect.DeepEqual(vx, vy)
 }
 
 func (obj *Object) getAt(i int) ValueTrimmed {
