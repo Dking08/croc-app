@@ -25,7 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import com.dking.crocapp.ui.util.rememberHasCamera
 import com.dking.crocapp.ui.util.tvFocusOutline
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -108,7 +108,7 @@ fun QrScannerScreen(
                         onClick = onNavigateBack,
                         modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
                     ) {
-                        Icon(Icons.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back))
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -131,10 +131,7 @@ fun QrScannerScreen(
                     .padding(paddingValues)
             ) {
                 CameraPreview(
-                    onCodeScanned = { code ->
-                        onCodeScanned(code)
-                        onNavigateBack()
-                    }
+                    onCodeScanned = onCodeScanned
                 )
 
                 // Overlay instructions
@@ -178,6 +175,7 @@ fun QrScannerScreen(
 private fun CameraPreview(
     onCodeScanned: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var scanned by remember { mutableStateOf(false) }
     val analyzerExecutor = remember { Executors.newSingleThreadExecutor() }
@@ -192,8 +190,12 @@ private fun CameraPreview(
         }
     }
 
-    DisposableEffect(analyzerExecutor) {
+    DisposableEffect(context, analyzerExecutor) {
         onDispose {
+            runCatching {
+                val future = ProcessCameraProvider.getInstance(context)
+                if (future.isDone) future.get().unbindAll()
+            }
             analyzerExecutor.shutdown()
         }
     }

@@ -474,7 +474,7 @@ fun CrocApp(
                             selectTab(2, true)
                         },
                         onNavigateBack = {
-                            navController.popBackStack()
+                            navController.popBackStack(tabsRoute, inclusive = false)
                         }
                     )
                 }
@@ -482,14 +482,14 @@ fun CrocApp(
                     SettingsScreen(
                         viewModel = settingsViewModel,
                         onNavigateBack = {
-                            navController.popBackStack()
+                            navController.popBackStack(tabsRoute, inclusive = false)
                         }
                     )
                 }
                 composable(CrocDestination.Guide.route) {
                     GuideScreen(
                         onNavigateBack = {
-                            navController.popBackStack()
+                            navController.popBackStack(tabsRoute, inclusive = false)
                         }
                     )
                 }
@@ -502,7 +502,7 @@ fun CrocApp(
                             selectTab(2, true)
                         },
                         onNavigateBack = {
-                            navController.popBackStack()
+                            navController.popBackStack(tabsRoute, inclusive = false)
                         }
                     )
                 }
@@ -514,7 +514,7 @@ fun CrocApp(
                             selectTab(1, true)
                         },
                         onNavigateBack = {
-                            navController.popBackStack()
+                            navController.popBackStack(tabsRoute, inclusive = false)
                         }
                     )
                 }

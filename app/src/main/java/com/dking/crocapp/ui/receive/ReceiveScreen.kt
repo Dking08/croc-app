@@ -505,7 +505,7 @@ fun ReceiveScreen(
                         ReceiveCodeActionTile(
                             icon = Icons.Rounded.RestartAlt,
                             label = stringResource(R.string.action_clear),
-                            enabled = !isTransferActive && (uiState.codePhrase.isNotBlank() || uiState.receivedFiles.isNotEmpty()),
+                            enabled = !isTransferActive,
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 viewModel.resetTransfer()
