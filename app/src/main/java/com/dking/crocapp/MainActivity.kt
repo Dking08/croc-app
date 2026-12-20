@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -34,6 +35,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
@@ -205,13 +208,23 @@ fun CrocApp(
     val setupState by binaryManager.setupState.collectAsStateWithLifecycle()
     val retryScope = rememberCoroutineScope()
 
-    val bottomNavRoutes = remember { CrocDestination.bottomNavItems.map { it.route }.toSet() }
-    val showBottomBar = currentRoute == null || currentRoute in bottomNavRoutes
+    val tabsRoute = "tabs"
+    val showBottomBar = currentRoute == null || currentRoute == tabsRoute
     val isTv = rememberIsTvDevice()
+    val pagerState = rememberPagerState(initialPage = 1, pageCount = { CrocDestination.bottomNavItems.size })
 
     val sendViewModel: SendViewModel = viewModel()
     val receiveViewModel: ReceiveViewModel = viewModel()
     val quickViewModel: QuickViewModel = viewModel()
+
+    BackHandler(enabled = currentRoute == tabsRoute && pagerState.currentPage != 1) {
+        retryScope.launch {
+            pagerState.animateScrollToPage(
+                page = 1,
+                animationSpec = spring(dampingRatio = 0.88f, stiffness = 400f)
+            )
+        }
+    }
 
     var handledSharedContent by rememberSaveable { mutableStateOf(false) }
     if (sharedContent !is SharedContent.None && !handledSharedContent) {
@@ -219,28 +232,14 @@ fun CrocApp(
         when (sharedContent) {
             is SharedContent.Files -> {
                 sendViewModel.addFiles(sharedContent.uris)
-                // Navigate to Send tab so user sees shared files
                 androidx.compose.runtime.LaunchedEffect(Unit) {
-                    navController.navigate(CrocDestination.Send.route) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
-                        }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
+                    pagerState.scrollToPage(0)
                 }
             }
             is SharedContent.Text -> {
                 sendViewModel.setSharedText(sharedContent.text)
-                // Navigate to Send tab in text mode
                 androidx.compose.runtime.LaunchedEffect(Unit) {
-                    navController.navigate(CrocDestination.Send.route) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
-                        }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
+                    pagerState.scrollToPage(0)
                 }
             }
             is SharedContent.ReceiveCode -> {
@@ -248,22 +247,13 @@ fun CrocApp(
                 // start receiving, mirroring the QR-scan flow.
                 androidx.compose.runtime.LaunchedEffect(Unit) {
                     receiveViewModel.setCodeFromQr(sharedContent.code)
-                    navController.navigate(CrocDestination.Receive.route) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
-                        }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
+                    pagerState.scrollToPage(2)
                     if (binaryManager.isBinaryReady()) receiveViewModel.startReceive()
                 }
             }
             else -> {}
         }
     }
-
-    // Determine tab indices for directional animations
-    val tabRoutes = CrocDestination.bottomNavItems.map { it.route }
 
     val binaryReady = remember(setupState.phase) { binaryManager.isBinaryReady() }
     val shouldShowSetup = setupState.phase == BinarySetupPhase.Error ||
@@ -282,13 +272,16 @@ fun CrocApp(
     }
 
     val navigateToTopLevel: (String) -> Unit = { route ->
-        if (currentRoute != route) {
-            navController.navigate(route) {
-                popUpTo(navController.graph.findStartDestination().id) {
-                    saveState = true
-                }
-                launchSingleTop = true
-                restoreState = true
+        val targetIndex = CrocDestination.bottomNavItems.indexOfFirst { it.route == route }
+        if (targetIndex >= 0) {
+            if (currentRoute != tabsRoute) {
+                navController.popBackStack(tabsRoute, inclusive = false)
+            }
+            retryScope.launch {
+                pagerState.animateScrollToPage(
+                    page = targetIndex,
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 400f)
+                )
             }
         }
     }
@@ -321,85 +314,56 @@ fun CrocApp(
         ) {
             NavHost(
                 navController = navController,
-                startDestination = CrocDestination.Quick.route,
+                startDestination = tabsRoute,
                 modifier = if (isTv) Modifier.widthIn(max = 980.dp).fillMaxSize() else Modifier.fillMaxSize(),
                 enterTransition = {
                     if (isTv) {
                         fadeIn(animationSpec = tween(140))
                     } else {
-                        val fromIndex = tabRoutes.indexOf(initialState.destination.route)
-                        val toIndex = tabRoutes.indexOf(targetState.destination.route)
-                        when {
-                            fromIndex >= 0 && toIndex >= 0 -> {
-                                // M3 Fade-Through + gentle directional parallax between main tabs
-                                val direction = if (toIndex > fromIndex) 1 else -1
-                                slideInHorizontally(
-                                    initialOffsetX = { direction * it / 8 },
-                                    animationSpec = tween(280, easing = FastOutSlowInEasing)
-                                ) + scaleIn(
-                                    initialScale = 0.98f,
-                                    animationSpec = tween(280, easing = FastOutSlowInEasing)
-                                ) + fadeIn(
-                                    animationSpec = tween(240, delayMillis = 40, easing = FastOutSlowInEasing)
-                                )
-                            }
-                            else -> {
-                                // Depth-layered elevation reveal when opening Settings / History / Guide / Scanner
-                                slideInHorizontally(
-                                    initialOffsetX = { it / 10 },
-                                    animationSpec = spring(
-                                        dampingRatio = 0.9f,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    )
-                                ) + scaleIn(
-                                    initialScale = 0.95f,
-                                    animationSpec = tween(260, easing = FastOutSlowInEasing)
-                                ) + fadeIn(
-                                    animationSpec = tween(220, easing = FastOutSlowInEasing)
-                                )
-                            }
-                        }
+                        slideInHorizontally(
+                            initialOffsetX = { it / 3 },
+                            animationSpec = spring(
+                                dampingRatio = 0.88f,
+                                stiffness = 380f
+                            )
+                        ) + scaleIn(
+                            initialScale = 0.95f,
+                            animationSpec = tween(280, easing = FastOutSlowInEasing)
+                        ) + fadeIn(
+                            animationSpec = tween(240, easing = FastOutSlowInEasing)
+                        )
                     }
                 },
                 exitTransition = {
                     if (isTv) {
                         fadeOut(animationSpec = tween(120))
                     } else {
-                        val fromIndex = tabRoutes.indexOf(initialState.destination.route)
-                        val toIndex = tabRoutes.indexOf(targetState.destination.route)
-                        when {
-                            fromIndex >= 0 && toIndex >= 0 -> {
-                                val direction = if (toIndex > fromIndex) -1 else 1
-                                slideOutHorizontally(
-                                    targetOffsetX = { direction * it / 10 },
-                                    animationSpec = tween(220, easing = FastOutSlowInEasing)
-                                ) + scaleOut(
-                                    targetScale = 0.98f,
-                                    animationSpec = tween(220, easing = FastOutSlowInEasing)
-                                ) + fadeOut(
-                                    animationSpec = tween(160, easing = FastOutSlowInEasing)
-                                )
-                            }
-                            else -> {
-                                scaleOut(
-                                    targetScale = 0.94f,
-                                    animationSpec = tween(240, easing = FastOutSlowInEasing)
-                                ) + fadeOut(
-                                    animationSpec = tween(180, easing = FastOutSlowInEasing)
-                                )
-                            }
-                        }
+                        slideOutHorizontally(
+                            targetOffsetX = { -it / 6 },
+                            animationSpec = tween(260, easing = FastOutSlowInEasing)
+                        ) + scaleOut(
+                            targetScale = 0.94f,
+                            animationSpec = tween(260, easing = FastOutSlowInEasing)
+                        ) + fadeOut(
+                            animationSpec = tween(200, easing = FastOutSlowInEasing)
+                        )
                     }
                 },
                 popEnterTransition = {
                     if (isTv) {
                         fadeIn(animationSpec = tween(140))
                     } else {
-                        scaleIn(
+                        slideInHorizontally(
+                            initialOffsetX = { -it / 6 },
+                            animationSpec = spring(
+                                dampingRatio = 0.88f,
+                                stiffness = 380f
+                            )
+                        ) + scaleIn(
                             initialScale = 0.94f,
                             animationSpec = tween(260, easing = FastOutSlowInEasing)
                         ) + fadeIn(
-                            animationSpec = tween(220, delayMillis = 30, easing = FastOutSlowInEasing)
+                            animationSpec = tween(240, easing = FastOutSlowInEasing)
                         )
                     }
                 },
@@ -408,65 +372,68 @@ fun CrocApp(
                         fadeOut(animationSpec = tween(120))
                     } else {
                         slideOutHorizontally(
-                            targetOffsetX = { it / 10 },
-                            animationSpec = tween(220, easing = FastOutSlowInEasing)
+                            targetOffsetX = { it / 3 },
+                            animationSpec = tween(260, easing = FastOutSlowInEasing)
                         ) + scaleOut(
                             targetScale = 0.95f,
-                            animationSpec = tween(220, easing = FastOutSlowInEasing)
+                            animationSpec = tween(240, easing = FastOutSlowInEasing)
                         ) + fadeOut(
-                            animationSpec = tween(170, easing = FastOutSlowInEasing)
+                            animationSpec = tween(200, easing = FastOutSlowInEasing)
                         )
                     }
                 }
             ) {
-                composable(CrocDestination.Quick.route) {
-                    QuickScreen(
-                        viewModel = quickViewModel,
-                        onOpenScanner = { onCodeScanned ->
-                            navigateToSecondary("scanner_quick")
-                        },
-                        onNavigateToSettings = {
-                            navigateToSecondary(CrocDestination.Settings.route)
-                        },
-                        onNavigateToGuide = {
-                            navigateToSecondary(CrocDestination.Guide.route)
+                composable(tabsRoute) {
+                    HorizontalPager(
+                        state = pagerState,
+                        beyondViewportPageCount = 2,
+                        userScrollEnabled = !isTv,
+                        modifier = Modifier.fillMaxSize()
+                    ) { page ->
+                        when (page) {
+                            0 -> SendScreen(
+                                viewModel = sendViewModel,
+                                onNavigateToHistory = {
+                                    navigateToSecondary(CrocDestination.History.route)
+                                },
+                                onNavigateToSettings = {
+                                    navigateToSecondary(CrocDestination.Settings.route)
+                                }
+                            )
+                            1 -> QuickScreen(
+                                viewModel = quickViewModel,
+                                onOpenScanner = {
+                                    navigateToSecondary("scanner_quick")
+                                },
+                                onNavigateToSettings = {
+                                    navigateToSecondary(CrocDestination.Settings.route)
+                                },
+                                onNavigateToGuide = {
+                                    navigateToSecondary(CrocDestination.Guide.route)
+                                }
+                            )
+                            else -> ReceiveScreen(
+                                viewModel = receiveViewModel,
+                                onOpenScanner = {
+                                    navigateToSecondary("scanner")
+                                },
+                                onNavigateToHistory = {
+                                    navigateToSecondary(CrocDestination.History.route)
+                                },
+                                onNavigateToSettings = {
+                                    navigateToSecondary(CrocDestination.Settings.route)
+                                }
+                            )
                         }
-                    )
-                }
-                composable(CrocDestination.Send.route) {
-                    SendScreen(
-                        viewModel = sendViewModel,
-                        onNavigateToHistory = {
-                            navigateToSecondary(CrocDestination.History.route)
-                        },
-                        onNavigateToSettings = {
-                            navigateToSecondary(CrocDestination.Settings.route)
-                        }
-                    )
-                }
-                composable(CrocDestination.Receive.route) {
-                    ReceiveScreen(
-                        viewModel = receiveViewModel,
-                        onOpenScanner = {
-                            navigateToSecondary("scanner")
-                        },
-                        onNavigateToHistory = {
-                            navigateToSecondary(CrocDestination.History.route)
-                        },
-                        onNavigateToSettings = {
-                            navigateToSecondary(CrocDestination.Settings.route)
-                        }
-                    )
+                    }
                 }
                 composable(CrocDestination.History.route) {
                     HistoryScreen(
                         onCodeSelected = { code ->
                             receiveViewModel.setCodeFromQr(code)
-                            navController.navigate(CrocDestination.Receive.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
+                            navController.popBackStack(tabsRoute, inclusive = false)
+                            retryScope.launch {
+                                pagerState.animateScrollToPage(2)
                             }
                         },
                         onNavigateBack = {
@@ -494,12 +461,9 @@ fun CrocApp(
                         onCodeScanned = { code ->
                             receiveViewModel.setCodeFromQr(code)
                             receiveViewModel.startReceive()
-                            navController.navigate(CrocDestination.Receive.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
+                            navController.popBackStack(tabsRoute, inclusive = false)
+                            retryScope.launch {
+                                pagerState.animateScrollToPage(2)
                             }
                         },
                         onNavigateBack = {
@@ -511,12 +475,9 @@ fun CrocApp(
                     QrScannerScreen(
                         onCodeScanned = { code ->
                             quickViewModel.startReceiveFromQr(code)
-                            navController.navigate(CrocDestination.Quick.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
+                            navController.popBackStack(tabsRoute, inclusive = false)
+                            retryScope.launch {
+                                pagerState.animateScrollToPage(1)
                             }
                         },
                         onNavigateBack = {
@@ -544,8 +505,8 @@ fun CrocApp(
                         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    CrocDestination.bottomNavItems.forEach { destination ->
-                        val selected = currentRoute == destination.route
+                    CrocDestination.bottomNavItems.forEachIndexed { index, destination ->
+                        val selected = currentRoute == tabsRoute && pagerState.currentPage == index
                         NavigationRailItem(
                             selected = selected,
                             onClick = { navigateToTopLevel(destination.route) },
@@ -656,8 +617,8 @@ fun CrocApp(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer,
                         tonalElevation = 0.dp
                     ) {
-                        CrocDestination.bottomNavItems.forEach { destination ->
-                            val selected = currentRoute == destination.route
+                        CrocDestination.bottomNavItems.forEachIndexed { index, destination ->
+                            val selected = (currentRoute == null || currentRoute == tabsRoute) && pagerState.currentPage == index
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = { navigateToTopLevel(destination.route) },

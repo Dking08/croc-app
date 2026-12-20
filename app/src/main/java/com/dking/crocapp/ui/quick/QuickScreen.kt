@@ -292,7 +292,7 @@ fun QuickScreen(
                                 .clip(CircleShape)
                         )
                         Text(
-                            text = stringResource(R.string.nav_quick),
+                            text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
@@ -414,7 +414,7 @@ fun QuickScreen(
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState())
                                 .padding(horizontal = 24.dp, vertical = 4.dp)
-                                .padding(bottom = 256.dp),
+                                .padding(bottom = 274.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             QuickBrandHeader(isTv = isTv)
@@ -1742,9 +1742,9 @@ private fun QuickActionButtons(
 ) {
     var showSavedCodesMenu by remember { mutableStateOf(false) }
     val isTv = rememberIsTvDevice()
-    val mainSize = if (isTv) 120.dp else 130.dp
-    val mainIconSize = if (isTv) 30.dp else 32.dp
-    val gapBetweenMains = if (isTv) 24.dp else 20.dp
+    val mainSize = if (isTv) 132.dp else 148.dp
+    val mainIconSize = if (isTv) 32.dp else 36.dp
+    val gapBetweenMains = if (isTv) 24.dp else 18.dp
     // Symmetric mirror placement along the upper-left / upper-right arcs
     val orbitAngleDeg = if (isTv) 62f else 68f
     val pillTiltDeg = if (isTv) 20f else 16f
@@ -2067,7 +2067,7 @@ private fun QuickCircleButton(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )
@@ -2138,7 +2138,7 @@ private fun QuickCircleButtonWithLongPress(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )

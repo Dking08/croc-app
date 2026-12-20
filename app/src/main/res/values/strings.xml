@@ -123,6 +123,8 @@
     <string name="send_copy_code">Copy code</string>
     <string name="send_share_code">Share code</string>
     <string name="send_regenerate">Regenerate</string>
+    <string name="send_regenerate_short">Regen</string>
+    <string name="send_qr_short">QR</string>
     <string name="send_again">Send Again</string>
     <string name="send_share_code_subject">croc code</string>
 

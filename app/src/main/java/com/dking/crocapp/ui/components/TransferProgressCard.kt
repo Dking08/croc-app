@@ -1,7 +1,17 @@
 package com.dking.crocapp.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -40,6 +51,7 @@ import com.dking.crocapp.R
 import com.dking.crocapp.croc.CrocEngine
 import com.dking.crocapp.croc.CrocTransferState
 import com.dking.crocapp.ui.util.tvFocusOutline
+import com.dking.crocapp.util.QrCodeParser
 
 @Composable
 fun TransferProgressCard(
@@ -49,7 +61,10 @@ fun TransferProgressCard(
     modifier: Modifier = Modifier,
     onRetryLegacy: (() -> Unit)? = null,
     onSwitchToLegacy: (() -> Unit)? = null,
-    activeEngine: CrocEngine = CrocEngine.CURRENT
+    activeEngine: CrocEngine = CrocEngine.CURRENT,
+    codePhrase: String = "",
+    fileSummary: String = "",
+    onCopyCode: ((String) -> Unit)? = null
 ) {
     val isLegacy = activeEngine == CrocEngine.LEGACY
     val accentColor = when (state) {
@@ -85,7 +100,14 @@ fun TransferProgressCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
     ) {
         Column(
-            modifier = Modifier.padding(18.dp),
+            modifier = Modifier
+                .padding(18.dp)
+                .animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = 0.86f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             TransferStatusStrip(
@@ -96,245 +118,355 @@ fun TransferProgressCard(
                 showLegacyBadge = isLegacy && state !is CrocTransferState.LegacyFallbackAvailable
             )
 
-            when (state) {
-                is CrocTransferState.Preparing -> {
-                    Text(
-                        text = if (isSending) stringResource(R.string.transfer_preparing_upload)
-                        else stringResource(R.string.transfer_preparing_download),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    WavyLinearProgressIndicator(
-                        progress = null,
-                        color = accentColor,
-                        strokeWidth = 3.5.dp,
-                        amplitude = 2.5.dp
-                    )
-                }
-
-                is CrocTransferState.WaitingForPeer -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = if (isSending) stringResource(R.string.transfer_waiting_peer)
-                            else stringResource(R.string.transfer_connecting),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (isSending) stringResource(R.string.transfer_share_code_hint)
-                            else stringResource(R.string.transfer_verifying_code),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    WavyLinearProgressIndicator(
-                        progress = null,
-                        color = accentColor,
-                        strokeWidth = 3.5.dp,
-                        amplitude = 2.5.dp
-                    )
-                    CancelOutlineButton(onCancel = onCancel)
-                }
-
-                is CrocTransferState.Transferring -> {
-                    val animatedProgress by animateFloatAsState(
-                        targetValue = state.progress,
-                        animationSpec = tween(300),
-                        label = "progress"
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
+            AnimatedContent(
+                targetState = state,
+                contentKey = { it::class },
+                transitionSpec = {
+                    (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                        expandVertically(tween(260, easing = FastOutSlowInEasing))) togetherWith
+                        (fadeOut(tween(150)) + shrinkVertically(tween(180)))
+                },
+                label = "transferCardBody"
+            ) { currentState ->
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    when (currentState) {
+                        is CrocTransferState.Preparing -> {
                             Text(
-                                text = state.fileName.ifBlank {
-                                    if (isSending) stringResource(R.string.transfer_uploading)
-                                    else stringResource(R.string.transfer_downloading)
-                                },
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (state.totalFiles > 1) {
-                                    "File ${state.currentFile} of ${state.totalFiles}"
-                                } else {
-                                    if (isSending) stringResource(R.string.transfer_uploading)
-                                    else stringResource(R.string.transfer_downloading)
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = "${state.progressPercent}%",
-                            style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.ExtraBold,
-                            color = accentColor
-                        )
-                    }
-
-                    WavyLinearProgressIndicator(
-                        progress = animatedProgress,
-                        color = accentColor,
-                        strokeWidth = 4.dp,
-                        amplitude = 3.dp
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        TelemetryCell(
-                            label = "Transferred",
-                            value = "${formatBytes(state.bytesTransferred)} / ${formatBytes(state.totalBytes)}",
-                            modifier = Modifier.weight(1.25f)
-                        )
-                        TelemetryCell(
-                            label = "Speed",
-                            value = if (state.speedBytesPerSec > 0L) "${formatBytes(state.speedBytesPerSec)}/s" else "Connecting",
-                            modifier = Modifier.weight(1f)
-                        )
-                        TelemetryCell(
-                            label = "ETA",
-                            value = formatTransferEta(state.etaSeconds),
-                            modifier = Modifier.weight(0.7f)
-                        )
-                    }
-
-                    CancelOutlineButton(onCancel = onCancel)
-                }
-
-                is CrocTransferState.Completed -> {
-                    val count = state.fileCount
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(accentContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = if (isSending) stringResource(R.string.transfer_upload_complete)
-                                else stringResource(R.string.transfer_download_complete),
+                                text = if (isSending) stringResource(R.string.transfer_preparing_upload)
+                                else stringResource(R.string.transfer_preparing_download),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold
                             )
-                            Text(
-                                text = "$count file${if (count != 1) "s" else ""} • ${formatBytes(state.totalBytes)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                is CrocTransferState.LegacyFallbackAvailable -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = stringResource(R.string.transfer_legacy_fallback_title),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (isSending) stringResource(R.string.transfer_legacy_fallback_send_desc)
-                            else stringResource(R.string.transfer_legacy_fallback_receive_desc),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        if (!isSending || onRetryLegacy != null) {
-                            Button(
-                                onClick = {
-                                    if (isSending) onRetryLegacy?.invoke()
-                                    else (onSwitchToLegacy ?: onRetryLegacy)?.invoke()
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(46.dp)
-                                    .tvFocusOutline(shape = CircleShape),
-                                shape = CircleShape
-                            ) {
-                                Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
+                            if (fileSummary.isNotBlank()) {
                                 Text(
-                                    text = stringResource(
-                                        if (isSending) R.string.action_send_legacy
-                                        else R.string.action_switch_legacy_receive
-                                    ),
-                                    textAlign = TextAlign.Center,
-                                    fontWeight = FontWeight.SemiBold,
+                                    text = fileSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                            WavyLinearProgressIndicator(
+                                progress = null,
+                                color = accentColor,
+                                strokeWidth = 3.5.dp,
+                                amplitude = 2.5.dp
+                            )
                         }
-                        CancelOutlineButton(
-                            onCancel = onCancel,
-                            modifier = Modifier.weight(1f)
-                        )
+
+                        is CrocTransferState.WaitingForPeer -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = if (isSending) stringResource(R.string.transfer_waiting_peer)
+                                    else stringResource(R.string.transfer_connecting),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (isSending) stringResource(R.string.transfer_share_code_hint)
+                                    else stringResource(R.string.transfer_verifying_code),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (isSending && codePhrase.isNotBlank()) {
+                                if (fileSummary.isNotBlank()) {
+                                    Surface(
+                                        shape = MaterialTheme.shapes.small,
+                                        color = MaterialTheme.colorScheme.surfaceContainer
+                                    ) {
+                                        Text(
+                                            text = fileSummary,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    QrCodeImage(
+                                        data = QrCodeParser.receiveDeepLink(codePhrase),
+                                        size = 148.dp
+                                    )
+                                }
+                                Surface(
+                                    onClick = { onCopyCode?.invoke(codePhrase) },
+                                    enabled = onCopyCode != null,
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .tvFocusOutline(shape = MaterialTheme.shapes.medium)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.send_secret_code),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                text = codePhrase,
+                                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (onCopyCode != null) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ContentCopy,
+                                                contentDescription = stringResource(R.string.send_copy_code),
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            WavyLinearProgressIndicator(
+                                progress = null,
+                                color = accentColor,
+                                strokeWidth = 3.5.dp,
+                                amplitude = 2.5.dp
+                            )
+                            CancelOutlineButton(onCancel = onCancel)
+                        }
+
+                        is CrocTransferState.Transferring -> {
+                            val animatedProgress by animateFloatAsState(
+                                targetValue = currentState.progress,
+                                animationSpec = tween(300),
+                                label = "progress"
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                ExpressiveCircularProgressGauge(
+                                    progress = animatedProgress,
+                                    size = 144.dp,
+                                    color = accentColor,
+                                    trackColor = accentContainer.copy(alpha = 0.55f),
+                                    strokeWidth = 7.dp,
+                                    waveAmplitude = 3.dp,
+                                    waveCount = 12
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            text = "${currentState.progressPercent}%",
+                                            style = MaterialTheme.typography.headlineMedium.copy(
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = accentColor
+                                        )
+                                        Text(
+                                            text = if (currentState.speedBytesPerSec > 0L) {
+                                                "${formatBytes(currentState.speedBytesPerSec)}/s"
+                                            } else {
+                                                "Connecting"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = currentState.fileName.ifBlank {
+                                        if (isSending) stringResource(R.string.transfer_uploading)
+                                        else stringResource(R.string.transfer_downloading)
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (currentState.totalFiles > 1) {
+                                        "File ${currentState.currentFile} of ${currentState.totalFiles}"
+                                    } else {
+                                        if (isSending) stringResource(R.string.transfer_uploading)
+                                        else stringResource(R.string.transfer_downloading)
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                TelemetryCell(
+                                    label = "Transferred",
+                                    value = "${formatBytes(currentState.bytesTransferred)} / ${formatBytes(currentState.totalBytes)}",
+                                    modifier = Modifier.weight(1.25f)
+                                )
+                                TelemetryCell(
+                                    label = "Speed",
+                                    value = if (currentState.speedBytesPerSec > 0L) "${formatBytes(currentState.speedBytesPerSec)}/s" else "Connecting",
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TelemetryCell(
+                                    label = "ETA",
+                                    value = formatTransferEta(currentState.etaSeconds),
+                                    modifier = Modifier.weight(0.7f)
+                                )
+                            }
+
+                            CancelOutlineButton(onCancel = onCancel)
+                        }
+
+                        is CrocTransferState.Completed -> {
+                            val count = currentState.fileCount
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(CircleShape)
+                                        .background(accentContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        tint = accentColor,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = if (isSending) stringResource(R.string.transfer_upload_complete)
+                                        else stringResource(R.string.transfer_download_complete),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "$count file${if (count != 1) "s" else ""} • ${formatBytes(currentState.totalBytes)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        is CrocTransferState.LegacyFallbackAvailable -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = stringResource(R.string.transfer_legacy_fallback_title),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (isSending) stringResource(R.string.transfer_legacy_fallback_send_desc)
+                                    else stringResource(R.string.transfer_legacy_fallback_receive_desc),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if (!isSending || onRetryLegacy != null) {
+                                    Button(
+                                        onClick = {
+                                            if (isSending) onRetryLegacy?.invoke()
+                                            else (onSwitchToLegacy ?: onRetryLegacy)?.invoke()
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(46.dp)
+                                            .tvFocusOutline(shape = CircleShape),
+                                        shape = CircleShape
+                                    ) {
+                                        Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = stringResource(
+                                                if (isSending) R.string.action_send_legacy
+                                                else R.string.action_switch_legacy_receive
+                                            ),
+                                            textAlign = TextAlign.Center,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                CancelOutlineButton(
+                                    onCancel = onCancel,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        is CrocTransferState.Error -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = stringResource(R.string.transfer_failed),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                Text(
+                                    text = currentState.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(MaterialTheme.shapes.medium)
+                                        .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f))
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                )
+                            }
+                        }
+
+                        is CrocTransferState.Cancelled -> {
+                            Text(
+                                text = stringResource(R.string.transfer_cancelled),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        else -> {}
                     }
                 }
-
-                is CrocTransferState.Error -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = stringResource(R.string.transfer_failed),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        Text(
-                            text = state.message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(MaterialTheme.shapes.medium)
-                                .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f))
-                                .padding(horizontal = 14.dp, vertical = 10.dp)
-                        )
-                    }
-                }
-
-                is CrocTransferState.Cancelled -> {
-                    Text(
-                        text = stringResource(R.string.transfer_cancelled),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                else -> {}
             }
         }
     }

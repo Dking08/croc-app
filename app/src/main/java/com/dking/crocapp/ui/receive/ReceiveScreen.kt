@@ -4,10 +4,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import android.widget.Toast
@@ -133,6 +136,7 @@ fun ReceiveScreen(
     val hasCamera = rememberHasCamera()
     val clipboardManager = LocalClipboardManager.current
     val haptics = LocalHapticFeedback.current
+    val scrollState = rememberScrollState()
     var hideCodePhrase by remember { mutableStateOf(true) }
     var showAllFiles by remember { mutableStateOf(false) }
     val codeFocusRequester = remember { FocusRequester() }
@@ -186,6 +190,12 @@ fun ReceiveScreen(
     )
     val showCodeBorder = isTransferActive || uiState.transferState is CrocTransferState.Completed
     val borderColor = MaterialTheme.colorScheme.tertiary
+
+    LaunchedEffect(showTransferSection) {
+        if (showTransferSection) {
+            scrollState.animateScrollTo(0)
+        }
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -273,7 +283,7 @@ fun ReceiveScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
                 .imePadding()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .animateContentSize()
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -503,126 +513,135 @@ fun ReceiveScreen(
                         )
                     }
 
-                    // ── Save location row ──
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.medium)
-                            .background(MaterialTheme.colorScheme.surfaceContainer)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    // Secondary options fold smoothly when transfer stage expands
+                    AnimatedVisibility(
+                        visible = !showTransferSection,
+                        enter = expandVertically(tween(240, easing = FastOutSlowInEasing)) + fadeIn(tween(200)),
+                        exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(140))
                     ) {
-                        Icon(
-                            Icons.Rounded.FolderOpen,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.tertiary
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (uiState.sessionOverrideUri != null) stringResource(R.string.receive_save_to_session)
-                                       else stringResource(R.string.receive_save_to),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = uiState.receiveLocationLabel,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (uiState.sessionOverrideUri != null) {
-                            IconButton(
-                                onClick = { viewModel.clearSessionOverrideLocation() },
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.RestartAlt,
-                                    contentDescription = stringResource(R.string.receive_reset_location),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                        Surface(
-                            onClick = {
-                                if (hasRealDocumentPicker(context, isTree = true)) {
-                                    safeLaunchPicker(context) {
-                                        folderPickerLauncher.launch(null)
-                                    }
-                                } else {
-                                    android.widget.Toast.makeText(
-                                        context,
-                                        R.string.folder_picker_unavailable_toast,
-                                        android.widget.Toast.LENGTH_LONG
-                                    ).show()
-                                }
-                            },
-                            enabled = !isTransferActive,
-                            shape = CircleShape,
-                            color = if (!isTransferActive) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
-                            modifier = Modifier
-                                .height(34.dp)
-                                .tvFocusOutline(shape = CircleShape)
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 13.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.receive_change_location),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.tertiary
-                                )
-                            }
-                        }
-                    }
-
-                    // Saved codes — clean single-row horizontal strip
-                    if (uiState.savedCodePhrases.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = stringResource(R.string.quick_saved_codes),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            // ── Save location row ──
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                uiState.savedCodePhrases.forEach { savedCode ->
-                                    SavedCodeChipWithActions(
-                                        code = savedCode,
-                                        enabled = !isTransferActive,
-                                        onUse = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            viewModel.startReceiveWithCode(savedCode)
-                                        },
-                                        onCopy = {
-                                            clipboardManager.setText(
-                                                androidx.compose.ui.text.AnnotatedString(savedCode)
-                                            )
-                                            Toast.makeText(context, R.string.qr_code_copied, Toast.LENGTH_SHORT).show()
-                                        },
-                                        onShare = {
-                                            val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                                type = "text/plain"
-                                                putExtra(android.content.Intent.EXTRA_TEXT, savedCode)
-                                                putExtra(android.content.Intent.EXTRA_SUBJECT, "croc code")
-                                            }
-                                            runCatching {
-                                                context.startActivity(android.content.Intent.createChooser(shareIntent, "Share code"))
-                                            }
-                                        }
+                                Icon(
+                                    Icons.Rounded.FolderOpen,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.tertiary
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (uiState.sessionOverrideUri != null) stringResource(R.string.receive_save_to_session)
+                                               else stringResource(R.string.receive_save_to),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    Text(
+                                        text = uiState.receiveLocationLabel,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (uiState.sessionOverrideUri != null) {
+                                    IconButton(
+                                        onClick = { viewModel.clearSessionOverrideLocation() },
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.RestartAlt,
+                                            contentDescription = stringResource(R.string.receive_reset_location),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    onClick = {
+                                        if (hasRealDocumentPicker(context, isTree = true)) {
+                                            safeLaunchPicker(context) {
+                                                folderPickerLauncher.launch(null)
+                                            }
+                                        } else {
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                R.string.folder_picker_unavailable_toast,
+                                                android.widget.Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                    },
+                                    enabled = !isTransferActive,
+                                    shape = CircleShape,
+                                    color = if (!isTransferActive) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
+                                    modifier = Modifier
+                                        .height(34.dp)
+                                        .tvFocusOutline(shape = CircleShape)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 13.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.receive_change_location),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.tertiary
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Saved codes — clean single-row horizontal strip
+                            if (uiState.savedCodePhrases.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = stringResource(R.string.quick_saved_codes),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        uiState.savedCodePhrases.forEach { savedCode ->
+                                            SavedCodeChipWithActions(
+                                                code = savedCode,
+                                                enabled = !isTransferActive,
+                                                onUse = {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    viewModel.startReceiveWithCode(savedCode)
+                                                },
+                                                onCopy = {
+                                                    clipboardManager.setText(
+                                                        androidx.compose.ui.text.AnnotatedString(savedCode)
+                                                    )
+                                                    Toast.makeText(context, R.string.qr_code_copied, Toast.LENGTH_SHORT).show()
+                                                },
+                                                onShare = {
+                                                    val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                                        type = "text/plain"
+                                                        putExtra(android.content.Intent.EXTRA_TEXT, savedCode)
+                                                        putExtra(android.content.Intent.EXTRA_SUBJECT, "croc code")
+                                                    }
+                                                    runCatching {
+                                                        context.startActivity(android.content.Intent.createChooser(shareIntent, "Share code"))
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -630,11 +649,11 @@ fun ReceiveScreen(
                 }
             }
 
-            // ──── Transfer Progress — between code and received files ────
+            // ──── Expanded Transfer Progress — between code and received files ────
             AnimatedVisibility(
                 visible = showTransferSection,
-                enter = fadeIn() + slideInVertically { it / 2 },
-                exit = fadeOut() + slideOutVertically { it / 2 }
+                enter = expandVertically(tween(280, easing = FastOutSlowInEasing)) + fadeIn(tween(240)),
+                exit = shrinkVertically(tween(220, easing = FastOutSlowInEasing)) + fadeOut(tween(150))
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TransferProgressCard(

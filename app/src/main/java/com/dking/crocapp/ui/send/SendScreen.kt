@@ -123,6 +123,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -189,6 +190,7 @@ fun SendScreen(
     val isTv = rememberIsTvDevice()
     val clipboardManager = LocalClipboardManager.current
     val haptics = LocalHapticFeedback.current
+    val scrollState = rememberScrollState()
     var showQrCode by remember { mutableStateOf(false) }
     var hideCodePhrase by remember { mutableStateOf(true) }
     var showAllFiles by remember { mutableStateOf(false) }
@@ -271,6 +273,26 @@ fun SendScreen(
     )
     val showFileBorder = isTransferActive || isDirectCompleted || isStoreCompleted
     val borderColor = MaterialTheme.colorScheme.primary
+
+    val transferFileSummary = when (uiState.sendMode) {
+        SendMode.FILES -> when (val count = uiState.selectedFiles.size) {
+            0 -> ""
+            1 -> "${uiState.selectedFiles.first().name} • ${formatBytes(uiState.selectedBytes)}"
+            else -> "$count files • ${formatBytes(uiState.selectedBytes)}"
+        }
+        SendMode.FOLDER -> uiState.selectedFolderName?.let {
+            "$it (${uiState.selectedFolderFileCount} files, ${formatBytes(uiState.selectedFolderSize)})"
+        } ?: ""
+        SendMode.TEXT -> if (uiState.textToSend.isNotBlank()) {
+            "Text • ${uiState.textToSend.length} chars"
+        } else ""
+    }
+
+    LaunchedEffect(showTransferSection) {
+        if (showTransferSection) {
+            scrollState.animateScrollTo(0)
+        }
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -361,79 +383,423 @@ fun SendScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
                 .imePadding()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .animateContentSize()
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Spacer(modifier = Modifier.height(2.dp))
 
-            // Mode Toggle: Files / Folder / Text (Store mode only supports Files & Text)
-            val modeOptions = if (uiState.isStoreMode) {
-                listOf(
-                    Triple(SendMode.FILES, stringResource(R.string.send_mode_files), Icons.Rounded.AttachFile),
-                    Triple(SendMode.TEXT, stringResource(R.string.send_mode_text), Icons.Outlined.TextFields)
-                )
-            } else {
-                listOf(
-                    Triple(SendMode.FILES, stringResource(R.string.send_mode_files), Icons.Rounded.AttachFile),
-                    Triple(SendMode.FOLDER, stringResource(R.string.send_mode_folder), Icons.Rounded.FolderOpen),
-                    Triple(SendMode.TEXT, stringResource(R.string.send_mode_text), Icons.Outlined.TextFields)
-                )
-            }
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh
+            // ──── Delivery Options at Top: Store Config OR Direct Secret Code ────
+            AnimatedVisibility(
+                visible = !showTransferSection,
+                enter = expandVertically(tween(260, easing = FastOutSlowInEasing)) + fadeIn(tween(220)),
+                exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(150))
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    modeOptions.forEach { (mode, label, icon) ->
-                        val selected = uiState.sendMode == mode
-                        val pillBg by animateColorAsState(
-                            targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                            animationSpec = tween(200),
-                            label = "sendModeBg"
-                        )
-                        val pillFg by animateColorAsState(
-                            targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            animationSpec = tween(200),
-                            label = "sendModeFg"
-                        )
-                        Surface(
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.setSendMode(mode)
-                            },
-                            shape = CircleShape,
-                            color = pillBg,
-                            contentColor = pillFg,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(42.dp)
-                                .tvFocusOutline(shape = CircleShape, focusedScale = 1.03f)
+                if (uiState.isStoreMode) {
+                    StoreConfigurationCard(
+                        expiration = uiState.storeExpiration,
+                        downloads = uiState.storeDownloads,
+                        enabled = !isTransferActive,
+                        onExpirationChange = { viewModel.setStoreExpiration(it) },
+                        onDownloadsChange = { viewModel.setStoreDownloads(it) }
+                    )
+                } else {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                        ),
+                        shape = MaterialTheme.shapes.large
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxSize(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(17.dp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Lock,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp),
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.send_secret_code),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (uiState.defaultCodePhrase.isNotBlank() && uiState.defaultCodePhrase == uiState.codePhrase) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.label_default),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    } else if (uiState.defaultCodePhrase.isNotBlank() && !isTransferActive) {
+                                        Surface(
+                                            onClick = { viewModel.useCodePhrase(uiState.defaultCodePhrase) },
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.action_reset),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                EngineBadge(
+                                    engine = uiState.activeEngine,
+                                    onClick = if (!isTransferActive) { { viewModel.toggleEngine() } } else null,
+                                    showCurrentMode = true
                                 )
+                            }
+                            if (isTv) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    TvEditableFieldRow(
+                                        label = stringResource(R.string.send_secret_code),
+                                        value = uiState.codePhrase,
+                                        placeholder = stringResource(R.string.send_code_placeholder),
+                                        isPassword = true,
+                                        passwordVisible = !hideCodePhrase,
+                                        enabled = !isTransferActive,
+                                        onValueConfirm = { viewModel.updateCodePhrase(it) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = { hideCodePhrase = !hideCodePhrase },
+                                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (hideCodePhrase) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                            contentDescription = if (hideCodePhrase) stringResource(R.string.send_show_code) else stringResource(R.string.send_hide_code)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            clipboardManager.setText(AnnotatedString(uiState.codePhrase))
+                                            Toast.makeText(context, R.string.qr_code_copied, Toast.LENGTH_SHORT).show()
+                                        },
+                                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                                    ) {
+                                        Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.send_copy_code))
+                                    }
+                                }
+                            } else {
+                                OutlinedTextField(
+                                    value = uiState.codePhrase,
+                                    onValueChange = { viewModel.updateCodePhrase(it) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    enabled = !isTransferActive,
+                                    singleLine = true,
+                                    placeholder = { Text(stringResource(R.string.send_code_placeholder)) },
+                                    shape = MaterialTheme.shapes.medium,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                        focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                                    ),
+                                    visualTransformation = if (hideCodePhrase) PasswordVisualTransformation() else VisualTransformation.None,
+                                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
+                                    trailingIcon = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(
+                                                onClick = { hideCodePhrase = !hideCodePhrase },
+                                                modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (hideCodePhrase) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                                    contentDescription = if (hideCodePhrase) stringResource(R.string.send_show_code) else stringResource(R.string.send_hide_code)
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    clipboardManager.setText(AnnotatedString(uiState.codePhrase))
+                                                    Toast.makeText(context, R.string.qr_code_copied, Toast.LENGTH_SHORT).show()
+                                                },
+                                                modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
+                                            ) {
+                                                Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.send_copy_code))
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+
+                            // Clean equal-width 4-tile action dock (short labels prevent truncation)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SendCodeActionTile(
+                                    icon = Icons.Rounded.Refresh,
+                                    label = stringResource(R.string.send_regenerate_short),
+                                    enabled = !isTransferActive,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.regenerateCode()
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                SendCodeActionTile(
+                                    icon = Icons.Rounded.Save,
+                                    label = stringResource(R.string.action_save),
+                                    enabled = !isTransferActive && uiState.codePhrase.isNotBlank(),
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.saveCurrentCode()
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                SendCodeActionTile(
+                                    icon = Icons.Rounded.QrCode2,
+                                    label = if (showQrCode) stringResource(R.string.send_hide_qr) else stringResource(R.string.send_qr_short),
+                                    enabled = uiState.codePhrase.isNotBlank(),
+                                    selected = showQrCode,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        showQrCode = !showQrCode
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                SendCodeActionTile(
+                                    icon = Icons.Rounded.Share,
+                                    label = stringResource(R.string.action_share),
+                                    enabled = uiState.codePhrase.isNotBlank(),
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        shareQrCode(
+                                            context = context,
+                                            codePhrase = uiState.codePhrase
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            // Saved codes — clean single-row horizontal strip
+                            if (uiState.savedCodePhrases.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = stringResource(R.string.quick_saved_codes),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        uiState.savedCodePhrases.forEach { savedCode ->
+                                            SavedCodeChipWithActions(
+                                                code = savedCode,
+                                                enabled = !isTransferActive,
+                                                onUse = {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    viewModel.useCodePhrase(savedCode)
+                                                },
+                                                onCopy = {
+                                                    clipboardManager.setText(AnnotatedString(savedCode))
+                                                    Toast.makeText(context, R.string.qr_code_copied, Toast.LENGTH_SHORT).show()
+                                                },
+                                                onShare = {
+                                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                        type = "text/plain"
+                                                        putExtra(Intent.EXTRA_TEXT, savedCode)
+                                                        putExtra(Intent.EXTRA_SUBJECT, "croc code")
+                                                    }
+                                                    runCatching {
+                                                        context.startActivity(Intent.createChooser(shareIntent, "Share code"))
+                                                    }
+                                                },
+                                                onShareQr = {
+                                                    shareQrCode(
+                                                        context = context,
+                                                        codePhrase = savedCode
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // QR Code display
+                            AnimatedVisibility(
+                                visible = showQrCode && uiState.codePhrase.isNotBlank(),
+                                enter = expandVertically(tween(240, easing = FastOutSlowInEasing)) + fadeIn(tween(220)),
+                                exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(160))
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    QrCodeImage(
+                                        // Deep link, so a phone camera opens the app directly.
+                                        data = QrCodeParser.receiveDeepLink(uiState.codePhrase),
+                                        size = 180.dp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ──── Expanded Transfer Progress / Result Stage ────
+            AnimatedVisibility(
+                visible = showTransferSection,
+                enter = expandVertically(tween(280, easing = FastOutSlowInEasing)) + fadeIn(tween(240)),
+                exit = shrinkVertically(tween(220, easing = FastOutSlowInEasing)) + fadeOut(tween(150))
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (isStoreCompleted) {
+                        StoreCompletedCard(
+                            state = uiState.transferState as CrocTransferState.StoreCompleted,
+                            onDismiss = { viewModel.dismissTransferResult() },
+                            onRevoke = { id -> viewModel.revokeCurrentStore(id) }
+                        )
+                    } else {
+                        TransferProgressCard(
+                            state = uiState.transferState,
+                            isSending = true,
+                            onCancel = { viewModel.cancelTransfer() },
+                            onRetryLegacy = { viewModel.retryWithLegacy() },
+                            activeEngine = uiState.activeEngine,
+                            codePhrase = uiState.codePhrase,
+                            fileSummary = transferFileSummary,
+                            onCopyCode = { code ->
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                clipboardManager.setText(AnnotatedString(code))
+                                Toast.makeText(context, R.string.qr_code_copied, Toast.LENGTH_SHORT).show()
+                            }
+                        )
+                        if (isTransferFinished) {
+                            FilledTonalButton(
+                                onClick = { viewModel.dismissTransferResult() },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp)
+                                    .tvFocusOutline(shape = CircleShape),
+                                shape = CircleShape
+                            ) {
                                 Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = stringResource(R.string.action_dismiss),
+                                    fontWeight = FontWeight.SemiBold
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Mode Toggle: Files / Folder / Text (folds neatly while transfer stage is active)
+            AnimatedVisibility(
+                visible = !showTransferSection,
+                enter = expandVertically(tween(240, easing = FastOutSlowInEasing)) + fadeIn(tween(200)),
+                exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(140))
+            ) {
+                val modeOptions = if (uiState.isStoreMode) {
+                    listOf(
+                        Triple(SendMode.FILES, stringResource(R.string.send_mode_files), Icons.Rounded.AttachFile),
+                        Triple(SendMode.TEXT, stringResource(R.string.send_mode_text), Icons.Outlined.TextFields)
+                    )
+                } else {
+                    listOf(
+                        Triple(SendMode.FILES, stringResource(R.string.send_mode_files), Icons.Rounded.AttachFile),
+                        Triple(SendMode.FOLDER, stringResource(R.string.send_mode_folder), Icons.Rounded.FolderOpen),
+                        Triple(SendMode.TEXT, stringResource(R.string.send_mode_text), Icons.Outlined.TextFields)
+                    )
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        modeOptions.forEach { (mode, label, icon) ->
+                            val selected = uiState.sendMode == mode
+                            val pillBg by animateColorAsState(
+                                targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                animationSpec = tween(200),
+                                label = "sendModeBg"
+                            )
+                            val pillFg by animateColorAsState(
+                                targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                animationSpec = tween(200),
+                                label = "sendModeFg"
+                            )
+                            Surface(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.setSendMode(mode)
+                                },
+                                shape = CircleShape,
+                                color = pillBg,
+                                contentColor = pillFg,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .tvFocusOutline(shape = CircleShape, focusedScale = 1.03f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -852,331 +1218,7 @@ fun SendScreen(
                 }
             }
 
-            // ──── Transfer Progress / Result ────
-            AnimatedVisibility(
-                visible = showTransferSection,
-                enter = fadeIn() + slideInVertically { it / 2 },
-                exit = fadeOut() + slideOutVertically { it / 2 }
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (isStoreCompleted) {
-                        StoreCompletedCard(
-                            state = uiState.transferState as CrocTransferState.StoreCompleted,
-                            onDismiss = { viewModel.dismissTransferResult() },
-                            onRevoke = { id -> viewModel.revokeCurrentStore(id) }
-                        )
-                    } else {
-                        TransferProgressCard(
-                            state = uiState.transferState,
-                            isSending = true,
-                            onCancel = { viewModel.cancelTransfer() },
-                            onRetryLegacy = { viewModel.retryWithLegacy() },
-                            activeEngine = uiState.activeEngine
-                        )
-                        if (isTransferFinished) {
-                            FilledTonalButton(
-                                onClick = { viewModel.dismissTransferResult() },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(46.dp)
-                                    .tvFocusOutline(shape = CircleShape),
-                                shape = CircleShape
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.action_dismiss),
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ──── Delivery Options: Store Config OR Direct Code Phrase ────
-            if (uiState.isStoreMode) {
-                StoreConfigurationCard(
-                    expiration = uiState.storeExpiration,
-                    downloads = uiState.storeDownloads,
-                    enabled = !isTransferActive,
-                    onExpirationChange = { viewModel.setStoreExpiration(it) },
-                    onDownloadsChange = { viewModel.setStoreDownloads(it) }
-                )
-            } else {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ),
-                    shape = MaterialTheme.shapes.large
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Lock,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(15.dp),
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                                Text(
-                                    text = stringResource(R.string.send_secret_code),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                if (uiState.defaultCodePhrase.isNotBlank() && uiState.defaultCodePhrase == uiState.codePhrase) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.label_default),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                } else if (uiState.defaultCodePhrase.isNotBlank() && !isTransferActive) {
-                                    Surface(
-                                        onClick = { viewModel.useCodePhrase(uiState.defaultCodePhrase) },
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.action_reset),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                            }
-                            EngineBadge(
-                                engine = uiState.activeEngine,
-                                onClick = if (!isTransferActive) { { viewModel.toggleEngine() } } else null,
-                                showCurrentMode = true
-                            )
-                        }
-                    if (isTv) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            TvEditableFieldRow(
-                                label = stringResource(R.string.send_secret_code),
-                                value = uiState.codePhrase,
-                                placeholder = stringResource(R.string.send_code_placeholder),
-                                isPassword = true,
-                                passwordVisible = !hideCodePhrase,
-                                enabled = !isTransferActive,
-                                onValueConfirm = { viewModel.updateCodePhrase(it) },
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(
-                                onClick = { hideCodePhrase = !hideCodePhrase },
-                                modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
-                            ) {
-                                Icon(
-                                    imageVector = if (hideCodePhrase) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                                    contentDescription = if (hideCodePhrase) stringResource(R.string.send_show_code) else stringResource(R.string.send_hide_code)
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    clipboardManager.setText(AnnotatedString(uiState.codePhrase))
-                                },
-                                modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
-                            ) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.send_copy_code))
-                            }
-                        }
-                    } else {
-                        OutlinedTextField(
-                            value = uiState.codePhrase,
-                            onValueChange = { viewModel.updateCodePhrase(it) },
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !isTransferActive,
-                            singleLine = true,
-                            placeholder = { Text(stringResource(R.string.send_code_placeholder)) },
-                            shape = MaterialTheme.shapes.medium,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-                            ),
-                            visualTransformation = if (hideCodePhrase) PasswordVisualTransformation() else VisualTransformation.None,
-                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
-                            trailingIcon = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        onClick = { hideCodePhrase = !hideCodePhrase },
-                                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (hideCodePhrase) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                                            contentDescription = if (hideCodePhrase) stringResource(R.string.send_show_code) else stringResource(R.string.send_hide_code)
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            clipboardManager.setText(AnnotatedString(uiState.codePhrase))
-                                            Toast.makeText(context, R.string.qr_code_copied, Toast.LENGTH_SHORT).show()
-                                        },
-                                        modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
-                                    ) {
-                                        Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.send_copy_code))
-                                    }
-                                }
-                            }
-                        )
-                    }
-
-                    // Clean equal-width 4-tile action dock (no ragged FlowRow wrapping)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        SendCodeActionTile(
-                            icon = Icons.Rounded.Refresh,
-                            label = stringResource(R.string.send_regenerate),
-                            enabled = !isTransferActive,
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.regenerateCode()
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                        SendCodeActionTile(
-                            icon = Icons.Rounded.Save,
-                            label = stringResource(R.string.action_save),
-                            enabled = !isTransferActive && uiState.codePhrase.isNotBlank(),
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.saveCurrentCode()
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                        SendCodeActionTile(
-                            icon = Icons.Rounded.QrCode2,
-                            label = if (showQrCode) stringResource(R.string.send_hide_qr) else stringResource(R.string.send_qr_code),
-                            enabled = uiState.codePhrase.isNotBlank(),
-                            selected = showQrCode,
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                showQrCode = !showQrCode
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                        SendCodeActionTile(
-                            icon = Icons.Rounded.Share,
-                            label = stringResource(R.string.action_share),
-                            enabled = uiState.codePhrase.isNotBlank(),
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                shareQrCode(
-                                    context = context,
-                                    codePhrase = uiState.codePhrase
-                                )
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    // Saved codes — clean single-row horizontal strip
-                    if (uiState.savedCodePhrases.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = stringResource(R.string.quick_saved_codes),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                uiState.savedCodePhrases.forEach { savedCode ->
-                                    SavedCodeChipWithActions(
-                                        code = savedCode,
-                                        enabled = !isTransferActive,
-                                        onUse = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            viewModel.useCodePhrase(savedCode)
-                                        },
-                                        onCopy = {
-                                            clipboardManager.setText(AnnotatedString(savedCode))
-                                            Toast.makeText(context, R.string.qr_code_copied, Toast.LENGTH_SHORT).show()
-                                        },
-                                        onShare = {
-                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                                type = "text/plain"
-                                                putExtra(Intent.EXTRA_TEXT, savedCode)
-                                                putExtra(Intent.EXTRA_SUBJECT, "croc code")
-                                            }
-                                            runCatching {
-                                                context.startActivity(Intent.createChooser(shareIntent, "Share code"))
-                                            }
-                                        },
-                                        onShareQr = {
-                                            shareQrCode(
-                                                context = context,
-                                                codePhrase = savedCode
-                                            )
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // QR Code display
-                    AnimatedVisibility(
-                        visible = showQrCode && uiState.codePhrase.isNotBlank(),
-                        enter = expandVertically(tween(240, easing = FastOutSlowInEasing)) + fadeIn(tween(220)),
-                        exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(160))
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            QrCodeImage(
-                                // Deep link, so a phone camera opens the app directly.
-                                data = QrCodeParser.receiveDeepLink(uiState.codePhrase),
-                                size = 180.dp
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // ──── Mode Switch Banners at the Bottom ────
+            // ──── Mode Switch Banners at the Bottom ────
         if (!isTransferActive && !isStoreCompleted) {
                 if (!uiState.isStoreMode) {
                     // Switch to Store Mode Card
