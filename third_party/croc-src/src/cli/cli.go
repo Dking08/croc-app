@@ -48,46 +48,22 @@ func RunContext(ctx context.Context) (err error) {
 	// use all of the processors
 	runtime.GOMAXPROCS(runtime.NumCPU())
 
-	// Keep version queries machine-readable, including for older updaters that
-	// combine stdout and stderr when inspecting this executable.
-	versionOnly := len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "-v")
-	if !versionOnly {
+	app := newApp()
+	app.OnParsed = func(c *cli.Context) {
 		output, colorEnabled := termui.Output(os.Stderr)
-		writeDonationMessage(output, colorEnabled)
+		showStartupMessage(c, output, colorEnabled, comm.LookupTXTWithProxy)
 	}
-	err = newApp().RunContext(ctx, os.Args)
+	err = app.RunContext(ctx, os.Args)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
 	}
 	return err
 }
 
-func writeDonationMessage(output io.Writer, colorEnabled bool) {
-	const headline = "help is needed"
-	const donationPrompt = "Every $1 helps sustain croc:"
-	lines := []string{
-		termui.Color("I personally cover $320/month in server costs to keep croc free.", termui.Bold+termui.Magenta, colorEnabled),
-		termui.Color("Your contribution is needed to sustain this service.", termui.Magenta, colorEnabled),
-		termui.Color(donationPrompt, termui.Magenta, colorEnabled) + " " +
-			termui.Color("https://github.com/sponsors/schollz", termui.BrightMagenta, colorEnabled),
-		fmt.Sprintf("%*s %s", len(donationPrompt), "BTC:",
-			termui.Color("3DkN7b4X2qBHA6je6UsnmkcLPJNsrKYN2Y", termui.BrightMagenta, colorEnabled)),
-	}
-	width := len(headline)
-	for _, line := range lines {
-		width = max(width, len(termui.Plain(line)))
-	}
-	heading := strings.Repeat(" ", (width-len(headline))/2) +
-		termui.Color(headline, termui.Bold+termui.BrightMagenta, colorEnabled)
-	lines = append([]string{heading}, lines...)
-	border := termui.Color("+"+strings.Repeat("-", width+2)+"+", termui.Magenta, colorEnabled)
-	side := termui.Color("|", termui.Magenta, colorEnabled)
-	fmt.Fprintln(output, border)
-	for _, line := range lines {
-		fmt.Fprintf(output, "%s %s%s %s\n", side, line, strings.Repeat(" ", width-len(termui.Plain(line))), side)
-	}
-	fmt.Fprintln(output, border)
-}
+const (
+	defaultSendPort      = 9009
+	defaultSendTransfers = 4
+)
 
 func newApp() *cli.App {
 	app := cli.NewApp()
@@ -146,8 +122,8 @@ func newApp() *cli.App {
 				&cli.BoolFlag{Name: "no-local", Usage: "disable local relay when sending"},
 				&cli.BoolFlag{Name: "no-multi", Usage: "disable multiplexing"},
 				&cli.BoolFlag{Name: "git", Usage: "enable .gitignore respect / don't send ignored files"},
-				&cli.IntFlag{Name: "port", Value: 9009, Usage: "base port for the relay"},
-				&cli.IntFlag{Name: "transfers", Value: 4, Usage: "number of ports to use for transfers"},
+				&cli.IntFlag{Name: "port", Value: defaultSendPort, Usage: "base port for the relay"},
+				&cli.IntFlag{Name: "transfers", Value: defaultSendTransfers, Usage: "number of ports to use for transfers"},
 				&cli.BoolFlag{Name: "qrcode", Aliases: []string{"qr"}, Usage: "show the web receive URL as a qrcode"},
 				&cli.StringFlag{Name: "exclude", Value: "", Usage: "exclude files if they contain any of the comma separated strings"},
 				&cli.StringFlag{Name: "exclude-file", Value: "", Usage: "exclude files matching any of the comma separated relative paths exactly"},
@@ -247,12 +223,12 @@ func newApp() *cli.App {
 		&cli.BoolFlag{Name: "no-compress", Usage: "disable compression"},
 		&cli.BoolFlag{Name: "ask", Usage: "make sure sender and recipient are prompted"},
 		&cli.BoolFlag{Name: "confirm", Usage: "require both users to compare two verification words before transfer"},
-		&cli.BoolFlag{Name: "local", Usage: "force to use only local connections"},
+		&cli.BoolFlag{Name: "local", Usage: "use only local connections for transfers (startup banner lookup still applies)"},
 		&cli.BoolFlag{Name: "ignore-stdin", Usage: "ignore piped stdin"},
 		&cli.BoolFlag{Name: "overwrite", Usage: "do not prompt to overwrite or resume"},
 		&cli.BoolFlag{Name: "rename", Usage: "receive files that already exist under a new name instead of prompting"},
 		&cli.BoolFlag{Name: "testing", Usage: "flag for testing purposes"},
-		&cli.BoolFlag{Name: "quiet", Usage: "disable output except required SAS verification"},
+		&cli.BoolFlag{Name: "quiet", Usage: "disable output except the startup banner and required SAS verification"},
 		&cli.BoolFlag{Name: "disable-clipboard", Usage: "disable copy to clipboard"},
 		&cli.BoolFlag{Name: "extended-clipboard", Usage: "copy full command with secret as env variable to clipboard"},
 		&cli.BoolFlag{Name: "no-update-check", Usage: "skip the update check on send and receive", EnvVars: []string{"CROC_NO_UPDATE_CHECK"}},
@@ -261,8 +237,8 @@ func newApp() *cli.App {
 		&cli.StringFlag{Name: "pake", Value: string(pakekey.ModeAuto), Usage: "peer key exchange (auto prefers PQ with SPAKE2 compatibility; pq requires P-384/ML-KEM-1024; spake2 requires SPAKE2)"},
 		&cli.StringFlag{Name: "curve", Value: pakekey.DefaultCurve, Usage: "choose a peer key-exchange curve and select SPAKE2 (" + strings.Join(pake.AvailableCurves(), ", ") + ")"},
 		&cli.StringFlag{Name: "ip", Value: "", Usage: "set sender ip if known e.g. 10.0.0.1:9009, [::1]:9009"},
-		&cli.StringFlag{Name: "relay", Value: models.DEFAULT_RELAY, Usage: "address of the relay", EnvVars: []string{"CROC_RELAY"}},
-		&cli.StringFlag{Name: "relay6", Value: models.DEFAULT_RELAY6, Usage: "ipv6 address of the relay", EnvVars: []string{"CROC_RELAY6"}},
+		&cli.StringFlag{Name: "relay", Value: models.DEFAULT_RELAY, Usage: "relay address (a custom address skips the startup banner lookup)", EnvVars: []string{"CROC_RELAY"}},
+		&cli.StringFlag{Name: "relay6", Value: models.DEFAULT_RELAY6, Usage: "IPv6 relay address (a custom address skips the startup banner lookup)", EnvVars: []string{"CROC_RELAY6"}},
 		&cli.StringFlag{Name: "out", Value: ".", Usage: "specify an output folder to receive the file"},
 		&cli.StringFlag{Name: "pass", Value: models.DEFAULT_PASSPHRASE, Usage: "password for the relay", EnvVars: []string{"CROC_PASS"}},
 		&cli.StringFlag{Name: "web-url", Value: "https://getcroc.com", Usage: "web client origin for the receive link and QR code", EnvVars: []string{"CROC_WEB_URL"}},
@@ -590,25 +566,58 @@ func shouldExitForUnixSendCode(goos string, codeFlagSet, classicInsecureMode boo
 	return goos != "windows" && codeFlagSet && !classicInsecureMode && envSecret == ""
 }
 
-func applyRememberedSendOptions(c *cli.Context, options *croc.Options, remembered croc.Options) {
-	// Update anything that isn't explicitly set.
-	if !c.IsSet("no-local") {
-		options.DisableLocal = remembered.DisableLocal
+// rememberedBoolFlag ties a boolean CLI flag to the Options field that
+// --remember saves for it.
+type rememberedBoolFlag struct {
+	flag  string
+	field func(*croc.Options) *bool
+}
+
+var rememberedCommonBoolFlags = []rememberedBoolFlag{
+	{"yes", func(o *croc.Options) *bool { return &o.NoPrompt }},
+	{"overwrite", func(o *croc.Options) *bool { return &o.Overwrite }},
+	{"rename", func(o *croc.Options) *bool { return &o.Rename }},
+	{"local", func(o *croc.Options) *bool { return &o.OnlyLocal }},
+	{"stdout", func(o *croc.Options) *bool { return &o.Stdout }},
+	{"ask", func(o *croc.Options) *bool { return &o.Ask }},
+	{"confirm", func(o *croc.Options) *bool { return &o.Confirm }},
+	{"quiet", func(o *croc.Options) *bool { return &o.Quiet }},
+	{"disable-clipboard", func(o *croc.Options) *bool { return &o.DisableClipboard }},
+	{"extended-clipboard", func(o *croc.Options) *bool { return &o.ExtendedClipboard }},
+	{"no-update-check", func(o *croc.Options) *bool { return &o.NoUpdateCheck }},
+}
+
+var rememberedSendBoolFlags = []rememberedBoolFlag{
+	{"no-local", func(o *croc.Options) *bool { return &o.DisableLocal }},
+	{"no-multi", func(o *croc.Options) *bool { return &o.NoMultiplexing }},
+	{"no-compress", func(o *croc.Options) *bool { return &o.NoCompress }},
+	{"zip", func(o *croc.Options) *bool { return &o.ZipFolder }},
+	{"git", func(o *croc.Options) *bool { return &o.GitIgnore }},
+	{"ignore-stdin", func(o *croc.Options) *bool { return &o.IgnoreStdin }},
+	{"qrcode", func(o *croc.Options) *bool { return &o.ShowQrCode }},
+}
+
+// applyRememberedBoolFlags restores every remembered boolean the user did not
+// set on this command line, so an explicit --flag=false still wins.
+func applyRememberedBoolFlags(c *cli.Context, options, remembered *croc.Options, flags []rememberedBoolFlag) {
+	for _, f := range flags {
+		if !c.IsSet(f.flag) {
+			*f.field(options) = *f.field(remembered)
+		}
 	}
-	if !c.IsSet("ports") && len(remembered.RelayPorts) > 0 {
-		options.RelayPorts = remembered.RelayPorts
+}
+
+func resolveRelayAddress(c *cli.Context, flag, current, saved string) string {
+	if address, ok := strings.CutPrefix(saved, "non-default:"); ok && !c.IsSet(flag) {
+		return strings.TrimSpace(address)
 	}
-	if !c.IsSet("code") {
-		options.SharedSecret = remembered.SharedSecret
-	}
+	return current
+}
+
+func applyRememberedCommonOptions(c *cli.Context, options, remembered *croc.Options) {
+	applyRememberedBoolFlags(c, options, remembered, rememberedCommonBoolFlags)
 	if !c.IsSet("pass") && remembered.RelayPassword != "" {
 		options.RelayPassword = remembered.RelayPassword
-	}
-	if !c.IsSet("overwrite") {
-		options.Overwrite = remembered.Overwrite
-	}
-	if !c.IsSet("rename") {
-		options.Rename = remembered.Rename
 	}
 	if !c.IsSet("pake") && remembered.PAKE != "" {
 		options.PAKE = remembered.PAKE
@@ -616,46 +625,33 @@ func applyRememberedSendOptions(c *cli.Context, options *croc.Options, remembere
 	if !c.IsSet("curve") && remembered.Curve != "" {
 		options.Curve = remembered.Curve
 	}
-	if !c.IsSet("local") {
-		options.OnlyLocal = remembered.OnlyLocal
+	if !c.IsSet("multicast") && remembered.MulticastAddress != "" {
+		options.MulticastAddress = remembered.MulticastAddress
 	}
-	if !c.IsSet("hash") {
+	options.RelayAddress = resolveRelayAddress(c, "relay", options.RelayAddress, remembered.RelayAddress)
+	options.RelayAddress6 = resolveRelayAddress(c, "relay6", options.RelayAddress6, remembered.RelayAddress6)
+}
+
+func applyRememberedSendOptions(c *cli.Context, options *croc.Options, remembered croc.Options) {
+	applyRememberedCommonOptions(c, options, &remembered)
+	applyRememberedBoolFlags(c, options, &remembered, rememberedSendBoolFlags)
+	if !c.IsSet("code") {
+		options.SharedSecret = remembered.SharedSecret
+	}
+	if !c.IsSet("hash") && remembered.HashAlgorithm != "" {
 		options.HashAlgorithm = remembered.HashAlgorithm
-	}
-	if !c.IsSet("no-compress") {
-		options.NoCompress = remembered.NoCompress
-	}
-	if !c.IsSet("zip") {
-		options.ZipFolder = remembered.ZipFolder
-	}
-	if !c.IsSet("git") {
-		options.GitIgnore = remembered.GitIgnore
-	}
-	if !c.IsSet("disable-clipboard") {
-		options.DisableClipboard = remembered.DisableClipboard
 	}
 	if !c.IsSet("throttleUpload") {
 		options.ThrottleUpload = remembered.ThrottleUpload
 	}
+	if !c.IsSet("exclude") {
+		options.Exclude = remembered.Exclude
+	}
+	if !c.IsSet("exclude-file") {
+		options.ExcludeFile = remembered.ExcludeFile
+	}
 	if !c.IsSet("transport") && remembered.Transport != "" {
 		options.Transport = remembered.Transport
-	}
-	if !c.IsSet("ask") {
-		options.Ask = remembered.Ask
-	}
-	if !c.IsSet("confirm") {
-		options.Confirm = remembered.Confirm
-	}
-	if !c.IsSet("quiet") {
-		options.Quiet = remembered.Quiet
-	}
-	if !c.IsSet("relay") && strings.HasPrefix(remembered.RelayAddress, "non-default:") {
-		rememberedAddr := strings.TrimPrefix(remembered.RelayAddress, "non-default:")
-		options.RelayAddress = strings.TrimSpace(rememberedAddr)
-	}
-	if !c.IsSet("relay6") && strings.HasPrefix(remembered.RelayAddress6, "non-default:") {
-		rememberedAddr := strings.TrimPrefix(remembered.RelayAddress6, "non-default:")
-		options.RelayAddress6 = strings.TrimSpace(rememberedAddr)
 	}
 }
 
@@ -686,6 +682,39 @@ func parseRelayPorts(portsFlag string) []string {
 	return ports
 }
 
+// sendRelayPorts merges the two send flags independently. Existing configs
+// store the base port as the first entry, followed by one entry per transfer.
+func sendRelayPorts(c *cli.Context, remembered []string) ([]string, error) {
+	base, transfers := c.Int("port"), c.Int("transfers")
+	if base == 0 {
+		base = defaultSendPort
+	}
+	if transfers == 0 {
+		transfers = defaultSendTransfers
+	}
+	if len(remembered) > 0 {
+		if !c.IsSet("port") {
+			var err error
+			base, err = strconv.Atoi(remembered[0])
+			if err != nil {
+				return nil, fmt.Errorf("invalid remembered base port %q: %w", remembered[0], err)
+			}
+		}
+		if !c.IsSet("transfers") {
+			transfers = len(remembered) - 1
+		}
+	}
+	const maxPort = 65535
+	if base < 1 || base > maxPort || transfers < 0 || transfers > maxPort-base {
+		return nil, fmt.Errorf("base port %d and %d transfers must fit within ports 1–65535", base, transfers)
+	}
+	ports := make([]string, transfers+1)
+	for i := range ports {
+		ports[i] = strconv.Itoa(base + i)
+	}
+	return ports, nil
+}
+
 func validateTransferPakeOptions(c *cli.Context, options *croc.Options) error {
 	mode, err := pakekey.ParseMode(string(options.PAKE))
 	if err != nil {
@@ -703,46 +732,7 @@ func validateTransferPakeOptions(c *cli.Context, options *croc.Options) error {
 	return nil
 }
 
-func send(c *cli.Context) (err error) {
-	mode, err := pakekey.ParseMode(c.String("pake"))
-	if err != nil {
-		return err
-	}
-	if mode == pakekey.ModePQ && c.IsSet("curve") {
-		return errors.New("--curve is only available with --pake spake2; pq uses the fixed P-384/ML-KEM-1024 suite")
-	}
-	finishVersionCheck := startTransferVersionCheck(c, getSendConfigFile(false))
-	defer finishVersionCheck()
-
-	setDebugLevel(c)
-	comm.Socks5Proxy = c.String("socks5")
-	comm.HttpProxy = c.String("connect")
-	transport, err := croc.ParseTransportMode(c.String("transport"))
-	if err != nil {
-		return err
-	}
-	stored := c.Bool("store") || (c.Command != nil && c.Command.Name == "store")
-	if stored && transport != croc.TransportAuto {
-		return errors.New("--transport must be auto for stored transfers")
-	}
-	if stored {
-		if mode == pakekey.ModePQ {
-			return errors.New("--pake pq is only supported for live transfers")
-		}
-		if c.Bool("letters") {
-			return errors.New("--letters applies to live-transfer codes and cannot be combined with --store")
-		}
-		return sendStored(c)
-	}
-
-	portParam := c.Int("port")
-	if portParam == 0 {
-		portParam = 9009
-	}
-	transfersParam := c.Int("transfers")
-	if transfersParam == 0 {
-		transfersParam = 4
-	}
+func loadSendOptions(c *cli.Context, transport croc.TransportMode) (croc.Options, error) {
 	excludeStrings := []string{}
 	for v := range strings.SplitSeq(c.String("exclude"), ",") {
 		v = strings.ToLower(strings.TrimSpace(v))
@@ -758,11 +748,6 @@ func send(c *cli.Context) (err error) {
 		}
 	}
 
-	ports := make([]string, transfersParam+1)
-	for i := 0; i <= transfersParam; i++ {
-		ports[i] = strconv.Itoa(portParam + i)
-	}
-
 	crocOptions := croc.Options{
 		SharedSecret:      c.String("code"),
 		IsSender:          true,
@@ -774,7 +759,6 @@ func send(c *cli.Context) (err error) {
 		DisableLocal:      c.Bool("no-local"),
 		OnlyLocal:         c.Bool("local"),
 		IgnoreStdin:       c.Bool("ignore-stdin"),
-		RelayPorts:        ports,
 		Ask:               c.Bool("ask"),
 		Confirm:           c.Bool("confirm"),
 		VerifySAS:         newSASTerminalVerifier(os.Stderr),
@@ -806,15 +790,62 @@ func send(c *cli.Context) (err error) {
 	} else if crocOptions.RelayAddress6 != models.DEFAULT_RELAY6 {
 		crocOptions.RelayAddress = ""
 	}
-	b, errOpen := os.ReadFile(getSendConfigFile(false))
-	if errOpen == nil && !c.Bool("remember") {
-		var rememberedOptions croc.Options
-		err = json.Unmarshal(b, &rememberedOptions)
-		if err != nil {
-			log.Error(err)
-			return
+	var rememberedOptions croc.Options
+	if !c.Bool("remember") {
+		data, err := os.ReadFile(getSendConfigFile(false))
+		switch {
+		case err == nil:
+			if err := json.Unmarshal(data, &rememberedOptions); err != nil {
+				return croc.Options{}, fmt.Errorf("read remembered send options: %w", err)
+			}
+			applyRememberedSendOptions(c, &crocOptions, rememberedOptions)
+		case !errors.Is(err, os.ErrNotExist):
+			return croc.Options{}, fmt.Errorf("read remembered send options: %w", err)
 		}
-		applyRememberedSendOptions(c, &crocOptions, rememberedOptions)
+	}
+	ports, err := sendRelayPorts(c, rememberedOptions.RelayPorts)
+	if err != nil {
+		return croc.Options{}, err
+	}
+	crocOptions.RelayPorts = ports
+	return crocOptions, nil
+}
+
+func send(c *cli.Context) (err error) {
+	mode, err := pakekey.ParseMode(c.String("pake"))
+	if err != nil {
+		return err
+	}
+	if mode == pakekey.ModePQ && c.IsSet("curve") {
+		return errors.New("--curve is only available with --pake spake2; pq uses the fixed P-384/ML-KEM-1024 suite")
+	}
+	finishVersionCheck := startTransferVersionCheck(c, getSendConfigFile(false))
+	defer finishVersionCheck()
+
+	setDebugLevel(c)
+	comm.Socks5Proxy = proxyFlag(c, "socks5")
+	comm.HttpProxy = proxyFlag(c, "connect")
+	transport, err := croc.ParseTransportMode(c.String("transport"))
+	if err != nil {
+		return err
+	}
+	stored := c.Bool("store") || (c.Command != nil && c.Command.Name == "store")
+	if stored && transport != croc.TransportAuto {
+		return errors.New("--transport must be auto for stored transfers")
+	}
+	if stored {
+		if mode == pakekey.ModePQ {
+			return errors.New("--pake pq is only supported for live transfers")
+		}
+		if c.Bool("letters") {
+			return errors.New("--letters applies to live-transfer codes and cannot be combined with --store")
+		}
+		return sendStored(c)
+	}
+
+	crocOptions, err := loadSendOptions(c, transport)
+	if err != nil {
+		return err
 	}
 	if err = validateTransferPakeOptions(c, &crocOptions); err != nil {
 		return err
@@ -841,7 +872,7 @@ func send(c *cli.Context) (err error) {
 
 	var fnames []string
 	stdinIsPipe := false
-	if !c.Bool("ignore-stdin") && os.Stdin != nil {
+	if !crocOptions.IgnoreStdin && os.Stdin != nil {
 		stat, statErr := os.Stdin.Stat()
 		stdinIsPipe = statErr == nil && stat != nil && (stat.Mode()&os.ModeCharDevice) == 0
 	}
@@ -1102,50 +1133,9 @@ func saveConfig(c *cli.Context, crocOptions croc.Options) {
 }
 
 func applyRememberedReceiveOptions(c *cli.Context, options *croc.Options, remembered croc.Options) {
-	// update anything that isn't explicitly Globally set
-	if !c.IsSet("yes") {
-		options.NoPrompt = remembered.NoPrompt
-	}
+	applyRememberedCommonOptions(c, options, &remembered)
 	if options.SharedSecret == "" {
 		options.SharedSecret = remembered.SharedSecret
-	}
-	if !c.IsSet("pass") && remembered.RelayPassword != "" {
-		options.RelayPassword = remembered.RelayPassword
-	}
-	if !c.IsSet("overwrite") {
-		options.Overwrite = remembered.Overwrite
-	}
-	if !c.IsSet("rename") {
-		options.Rename = remembered.Rename
-	}
-	if !c.IsSet("pake") && remembered.PAKE != "" {
-		options.PAKE = remembered.PAKE
-	}
-	if !c.IsSet("curve") && remembered.Curve != "" {
-		options.Curve = remembered.Curve
-	}
-	if !c.IsSet("local") {
-		options.OnlyLocal = remembered.OnlyLocal
-	}
-	if !c.IsSet("relay") && strings.HasPrefix(remembered.RelayAddress, "non-default:") {
-		rememberedAddr := strings.TrimPrefix(remembered.RelayAddress, "non-default:")
-		options.RelayAddress = strings.TrimSpace(rememberedAddr)
-	}
-	if !c.IsSet("relay6") && strings.HasPrefix(remembered.RelayAddress6, "non-default:") {
-		rememberedAddr := strings.TrimPrefix(remembered.RelayAddress6, "non-default:")
-		options.RelayAddress6 = strings.TrimSpace(rememberedAddr)
-	}
-	if !c.IsSet("stdout") {
-		options.Stdout = remembered.Stdout
-	}
-	if !c.IsSet("ask") {
-		options.Ask = remembered.Ask
-	}
-	if !c.IsSet("confirm") {
-		options.Confirm = remembered.Confirm
-	}
-	if !c.IsSet("quiet") {
-		options.Quiet = remembered.Quiet
 	}
 }
 

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/schollz/croc/v11/internal/cli"
 	"github.com/schollz/croc/v11/src/codephrase"
+	"github.com/schollz/croc/v11/src/comm"
 	"github.com/schollz/croc/v11/src/croc"
 	"github.com/schollz/croc/v11/src/models"
 	"github.com/schollz/croc/v11/src/publicrelay"
@@ -629,22 +631,21 @@ func TestTransportRejectsInvalidValuesAndIncompatibleCLIOptions(t *testing.T) {
 	}
 }
 
-func TestSendHashDefaultsToXXHash(t *testing.T) {
-	app := newApp()
-	var algorithm string
-	for _, command := range app.Commands {
-		if command.Name == "send" {
-			command.Action = func(ctx *cli.Context) error {
-				algorithm = ctx.String("hash")
-				return nil
-			}
-		}
-	}
-	if err := app.Run([]string{"croc", "send"}); err != nil {
-		t.Fatal(err)
-	}
-	if algorithm != "xxhash" {
-		t.Fatalf("default hash = %q", algorithm)
+func TestSendHashWithRememberedOptions(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		saved *croc.Options
+		want  string
+	}{
+		{"default", nil, "xxhash"},
+		{"older config without hash", &croc.Options{}, "xxhash"},
+		{"saved hash", &croc.Options{HashAlgorithm: "imohash"}, "imohash"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			options, err := loadTestSendOptions(t, tt.saved, "send")
+			require.NoError(t, err)
+			require.Equal(t, tt.want, options.HashAlgorithm)
+		})
 	}
 }
 
@@ -1514,5 +1515,183 @@ func TestApplyRememberedSendOptionsThrottleUpload(t *testing.T) {
 			}
 			t.Fatal("send command not found")
 		})
+	}
+}
+
+// Run the same option loading path as a live send against an isolated send.json.
+func loadTestSendOptions(t *testing.T, remembered *croc.Options, args ...string) (croc.Options, error) {
+	t.Helper()
+	t.Setenv("CROC_CONFIG_DIR", t.TempDir())
+	if remembered != nil {
+		data, err := json.Marshal(remembered)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(getSendConfigFile(false), data, 0o600))
+	}
+	app := newApp()
+	var options croc.Options
+	app.Command("send").Action = func(ctx *cli.Context) (err error) {
+		options, err = loadSendOptions(ctx, croc.TransportAuto)
+		return err
+	}
+	err := app.Run(append([]string{"croc"}, args...))
+	return options, err
+}
+
+func TestRememberedSendPorts(t *testing.T) {
+	saved := &croc.Options{RelayPorts: []string{"19100", "19101"}}
+	defaults := []string{"9009", "9010", "9011", "9012", "9013"}
+	for _, test := range []struct {
+		name  string
+		saved *croc.Options
+		args  []string
+		want  []string
+	}{
+		{"defaults", nil, []string{"send"}, defaults},
+		{"older config without ports", &croc.Options{}, []string{"send"}, defaults},
+		{"inherit both", saved, []string{"send"}, saved.RelayPorts},
+		{"override base", saved, []string{"send", "--port=19200"}, []string{"19200", "19201"}},
+		{"override count", saved, []string{"send", "--transfers=2"}, []string{"19100", "19101", "19102"}},
+		{"override both", saved, []string{"send", "--port=65533", "--transfers=2"}, []string{"65533", "65534", "65535"}},
+		{"explicit zeros use defaults", saved, []string{"send", "--port=0", "--transfers=0"}, defaults},
+		{"replace saved settings", saved, []string{"--remember", "send"}, defaults},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			options, err := loadTestSendOptions(t, test.saved, test.args...)
+			require.NoError(t, err)
+			require.Equal(t, test.want, options.RelayPorts)
+		})
+	}
+}
+
+func TestInvalidSendPorts(t *testing.T) {
+	for _, args := range [][]string{
+		{"send", "--transfers=-2"}, {"send", "--port=-1"},
+		{"send", "--port=65535", "--transfers=1"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			_, err := loadTestSendOptions(t, nil, args...)
+			require.ErrorContains(t, err, "must fit within ports")
+		})
+	}
+	_, err := loadTestSendOptions(t, &croc.Options{RelayPorts: []string{"bad"}}, "send")
+	require.ErrorContains(t, err, "invalid remembered base port")
+}
+
+func TestRememberedSendOptions(t *testing.T) {
+	t.Setenv("CROC_NO_UPDATE_CHECK", "")
+	saved := &croc.Options{
+		NoMultiplexing: true, NoPrompt: true, Stdout: true, IgnoreStdin: true,
+		ShowQrCode: true, ExtendedClipboard: true, NoUpdateCheck: true,
+		MulticastAddress: "239.1.2.3", Exclude: []string{"node_modules"}, ExcludeFile: []string{"a/b.txt"},
+	}
+	for _, test := range []struct {
+		name string
+		args []string
+		want croc.Options
+	}{
+		{"inherit", []string{"send"}, *saved},
+		{"override", []string{
+			"--yes=false", "--stdout=false", "--ignore-stdin=false", "--extended-clipboard=false",
+			"--no-update-check=false", "--multicast", "239.9.9.9", "send", "--no-multi=false",
+			"--qrcode=false", "--exclude", " X, Y ", "--exclude-file", "./a.txt,b.txt",
+		}, croc.Options{MulticastAddress: "239.9.9.9", Exclude: []string{"x", "y"}, ExcludeFile: []string{"a.txt", "b.txt"}}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := loadTestSendOptions(t, saved, test.args...)
+			require.NoError(t, err)
+			require.Equal(t, test.want.NoMultiplexing, got.NoMultiplexing)
+			require.Equal(t, test.want.NoPrompt, got.NoPrompt)
+			require.Equal(t, test.want.Stdout, got.Stdout)
+			require.Equal(t, test.want.IgnoreStdin, got.IgnoreStdin)
+			require.Equal(t, test.want.ShowQrCode, got.ShowQrCode)
+			require.Equal(t, test.want.ExtendedClipboard, got.ExtendedClipboard)
+			require.Equal(t, test.want.NoUpdateCheck, got.NoUpdateCheck)
+			require.Equal(t, test.want.MulticastAddress, got.MulticastAddress)
+			require.Equal(t, test.want.Exclude, got.Exclude)
+			require.Equal(t, test.want.ExcludeFile, got.ExcludeFile)
+		})
+	}
+	t.Run("explicit no-multi overrides saved false", func(t *testing.T) {
+		options, err := loadTestSendOptions(t, &croc.Options{}, "send", "--no-multi")
+		require.NoError(t, err)
+		require.True(t, options.NoMultiplexing)
+	})
+}
+
+func TestApplyRememberedReceiveOptionsClipboardAndUpdateCheck(t *testing.T) {
+	t.Setenv("CROC_NO_UPDATE_CHECK", "")
+	remembered := croc.Options{DisableClipboard: true, ExtendedClipboard: true, NoUpdateCheck: true, MulticastAddress: "239.1.2.3"}
+	for _, test := range []struct {
+		name string
+		args []string
+		want croc.Options
+	}{
+		{"inherits remembered", []string{"croc"}, remembered},
+		{"explicit false overrides", []string{"croc", "--disable-clipboard=false", "--extended-clipboard=false", "--no-update-check=false", "--multicast", "239.9.9.9"}, croc.Options{MulticastAddress: "239.9.9.9"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			app := newApp()
+			app.Action = func(ctx *cli.Context) error {
+				options := croc.Options{
+					DisableClipboard:  ctx.Bool("disable-clipboard"),
+					ExtendedClipboard: ctx.Bool("extended-clipboard"),
+					NoUpdateCheck:     ctx.Bool("no-update-check"),
+					MulticastAddress:  ctx.String("multicast"),
+				}
+				applyRememberedReceiveOptions(ctx, &options, remembered)
+				if !reflect.DeepEqual(options, test.want) {
+					t.Errorf("got %+v, want %+v", options, test.want)
+				}
+				return nil
+			}
+			if err := app.Run(test.args); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestSendHonorsGlobalProxyFlags(t *testing.T) {
+	t.Setenv("CROC_CONFIG_DIR", t.TempDir())
+	t.Setenv("CROC_DO_CHECK", "0")
+	oldSocks5, oldHTTP := comm.Socks5Proxy, comm.HttpProxy
+	t.Cleanup(func() { comm.Socks5Proxy, comm.HttpProxy = oldSocks5, oldHTTP })
+	global := []string{"--socks5", "127.0.0.1:9050", "--connect", "proxy.example:3128"}
+	local := []string{"--socks5", "127.0.0.1:9150", "--connect", "local.example:3128"}
+	for _, command := range []struct{ name, badFlag, badValue, wantErr string }{
+		// both fail right after send() sets the proxy globals, before any network use
+		{"send", "--transport", "bogus", "invalid transport"},
+		{"store", "--downloads", "0", "must be positive"},
+	} {
+		for _, test := range []struct {
+			name                 string
+			env                  bool
+			before, after        []string
+			wantSocks5, wantHTTP string
+		}{
+			{"global", false, global, nil, "127.0.0.1:9050", "proxy.example:3128"},
+			{"local", false, nil, local, "127.0.0.1:9150", "local.example:3128"},
+			{"both", false, global, local, "127.0.0.1:9150", "local.example:3128"},
+			{"env", true, nil, nil, "127.0.0.1:1080", "env.example:3128"},
+			{"env and global", true, global, nil, "127.0.0.1:9050", "proxy.example:3128"},
+		} {
+			t.Run(command.name+"/"+test.name, func(t *testing.T) {
+				socks5Env, httpEnv := "", ""
+				if test.env {
+					socks5Env, httpEnv = "127.0.0.1:1080", "env.example:3128"
+				}
+				t.Setenv("SOCKS5_PROXY", socks5Env)
+				t.Setenv("HTTP_PROXY", httpEnv)
+				comm.Socks5Proxy, comm.HttpProxy = "unset", "unset"
+				args := append([]string{"croc", "--ignore-stdin", "--quiet"}, test.before...)
+				args = append(args, command.name)
+				args = append(args, test.after...)
+				args = append(args, command.badFlag, command.badValue, "payload.txt")
+				err := newApp().Run(args)
+				require.ErrorContains(t, err, command.wantErr)
+				require.Equal(t, test.wantSocks5, comm.Socks5Proxy)
+				require.Equal(t, test.wantHTTP, comm.HttpProxy)
+			})
+		}
 	}
 }

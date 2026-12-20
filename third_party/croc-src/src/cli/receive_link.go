@@ -7,14 +7,17 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/schollz/croc/v11/internal/cli"
 	"github.com/schollz/croc/v11/src/codephrase"
+	"github.com/schollz/croc/v11/src/comm"
 	"github.com/schollz/croc/v11/src/croc"
 	"github.com/schollz/croc/v11/src/pakekey"
 	"github.com/schollz/croc/v11/src/publicrelay"
+	"github.com/schollz/croc/v11/src/utils"
 )
 
 // parseReceiveLink leaves bare codes alone and extracts the exact decoded code
@@ -94,7 +97,10 @@ func applyReceiveLink(c *cli.Context, options *croc.Options) error {
 	if err != nil {
 		return errors.New("could not request receive link relay configuration")
 	}
-	client := &http.Client{Timeout: 5 * time.Second}
+	client, err := receiveLinkClient(c)
+	if err != nil {
+		return err
+	}
 	response, err := client.Do(request)
 	if err != nil {
 		return fmt.Errorf("could not load receive link relay configuration: %w", err)
@@ -144,4 +150,30 @@ func applyReceiveLink(c *cli.Context, options *croc.Options) error {
 		options.RelayPassword = config.RelayPassword
 	}
 	return nil
+}
+
+func receiveLinkClient(c *cli.Context) (*http.Client, error) {
+	// The CLI also populates connect from HTTP_PROXY. Only an explicit
+	// --connect should override Go's HTTPS_PROXY and NO_PROXY handling.
+	var connect string
+	if slices.Contains(c.LocalFlagNames(), "connect") {
+		connect = c.String("connect")
+	}
+	proxyURL, err := comm.ProxyURL(c.String("socks5"), connect)
+	if err != nil {
+		return nil, err
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	if proxyURL != nil {
+		transport := http.DefaultTransport.(*http.Transport).Clone()
+		transport.Proxy = func(request *http.Request) (*url.URL, error) {
+			host := request.URL.Hostname()
+			if strings.EqualFold(host, "localhost") || utils.IsLocalIP(host) {
+				return nil, nil
+			}
+			return proxyURL, nil
+		}
+		client.Transport = transport
+	}
+	return client, nil
 }
