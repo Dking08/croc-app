@@ -62,12 +62,15 @@ But `croc-gui` is older, written in Go, and lacks a number of features and UX im
 
 <h1><a id="screenshots"></a>Screenshots</h1>
 
-<img src="https://github.com/Dking08/croc-app/blob/master/Screenshots/send.jpg" alt="Send screen" width="30%" />
-<img src="https://github.com/Dking08/croc-app/blob/master/Screenshots/quick.jpg" alt="Quick screen" width="30%" />
-<img src="https://github.com/Dking08/croc-app/blob/master/Screenshots/recieve.jpg" alt="Recieve screen" width="30%" />
-<img src="https://github.com/Dking08/croc-app/blob/master/Screenshots/send-files.jpg" alt="Send Mutliple Files" width="30%" />
-<img src="https://github.com/Dking08/croc-app/blob/master/Screenshots/quick-send.jpg" alt="Quick Send - Clipboard" width="30%" />
-<img src="https://github.com/Dking08/croc-app/blob/master/Screenshots/quick-rec.jpg" alt="Quick Recieve" width="30%" />
+<p>
+<img src="https://github.com/Dking08/croc-app/blob/master/Screenshots/banner.png" alt="banner" width="85%" />
+</p>
+
+<p>
+<img src="https://github.com/Dking08/croc-app/blob/master/Screenshots/send.jpg" alt="Send Multiple Files" width="30%" />
+<img src="https://github.com/Dking08/croc-app/blob/master/Screenshots/Q-send.jpg" alt="Quick Send" width="30%" />
+<img src="https://github.com/Dking08/croc-app/blob/master/Screenshots/rec.jpg" alt="Receive Files" width="30%" />
+</p>
 
 </div>
 
