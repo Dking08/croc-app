@@ -1749,7 +1749,9 @@ private const val QUICK_CHIP_RADIUS_RATIO = 0.50f
 private const val QUICK_CHIP_CARVE_RATIO = 0.44f
 private const val QUICK_CHIP_CORNER_RATIO = 1f / 6f
 private const val QUICK_CHIP_TILT_DEG = 22f
-private val QUICK_CHIP_STROKE_WIDTH = 2.dp
+private val QUICK_CHIP_STROKE_WIDTH = 1.5.dp
+private const val QUICK_CHIP_STROKE_ALPHA = 0.55f
+private const val QUICK_CHIP_ICON_ALPHA = 0.85f
 private val QUICK_CHIP_ICON_SIZE = 26.dp
 private val QUICK_CLUSTER_SIDE_MARGIN = 8.dp
 private val QUICK_MAIN_MIN_SIZE = 96.dp
@@ -2310,7 +2312,7 @@ private fun QuickCarvedCircleChip(
             }
             drawPath(
                 path = path,
-                color = effectiveAccent,
+                color = effectiveAccent.copy(alpha = effectiveAccent.alpha * QUICK_CHIP_STROKE_ALPHA),
                 style = Stroke(width = QUICK_CHIP_STROKE_WIDTH.toPx())
             )
         }
@@ -2332,7 +2334,7 @@ private fun QuickCarvedCircleChip(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = effectiveAccent,
+                tint = effectiveAccent.copy(alpha = effectiveAccent.alpha * QUICK_CHIP_ICON_ALPHA),
                 modifier = Modifier
                     .offset(x = contentOffsetX, y = contentOffsetY)
                     .size(QUICK_CHIP_ICON_SIZE)
