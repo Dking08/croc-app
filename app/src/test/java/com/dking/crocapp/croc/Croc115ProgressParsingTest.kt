@@ -373,4 +373,29 @@ class Croc115ProgressParsingTest {
         val enabledPrefs = CrocPreferences(useInternalDns = true)
         assertTrue("Enabling internal DNS should flag custom settings", enabledPrefs.hasCustomAdvancedSettings)
     }
+
+    @Test
+    fun testSpeedAndEtaParsing_sendAndReceiveProgressLines() {
+        val sendLine = "ViT-B-32.pt  29% |█████               | (103/354 MB, 30 MB/s) [3s:8s]"
+        val sendMatch = progressLineRegex.find(sendLine)
+        assertNotNull(sendMatch)
+        assertEquals(30L * 1024L * 1024L, CrocProcess.parseSpeedBytesPerSec(sendMatch!!.groupValues[5]))
+        assertEquals(8, CrocProcess.parseEtaSecondsFromLine(sendLine))
+
+        val receiveLine = " sarangi 7 oct.aac  47% |█████████           | (46/97 MB, 14 MB/s) [3s:3s]]]]42s]"
+        val receiveMatch = progressLineRegex.find(receiveLine)
+        assertNotNull(receiveMatch)
+        assertEquals(14L * 1024L * 1024L, CrocProcess.parseSpeedBytesPerSec(receiveMatch!!.groupValues[5]))
+        assertEquals(3, CrocProcess.parseEtaSecondsFromLine(receiveLine))
+
+        assertEquals(125, CrocProcess.parseCrocDurationSeconds("2m5s"))
+        assertEquals(1, CrocProcess.parseCrocDurationSeconds("450ms"))
+    }
+
+    @Test
+    fun testFormatErrorMessage_mapsEofToFriendlyMessage() {
+        val eofMessage = CrocProcess.formatErrorMessage(1, listOf("read tcp: unexpected EOF"))
+        assertTrue(eofMessage.contains("EOF", ignoreCase = true))
+        assertTrue(eofMessage.contains("try again", ignoreCase = true))
+    }
 }

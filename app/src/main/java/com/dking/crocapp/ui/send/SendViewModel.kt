@@ -84,6 +84,7 @@ class SendViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(SendUiState())
     val uiState: StateFlow<SendUiState> = _uiState.asStateFlow()
+    private var replaceFilesOnNextPick = false
 
     init {
         viewModelScope.launch {
@@ -92,12 +93,15 @@ class SendViewModel(application: Application) : AndroidViewModel(application) {
 
                 // Save to history on completion and clean up staging cache
                 if (state is CrocTransferState.Completed) {
+                    replaceFilesOnNextPick = true
                     saveToHistory(state)
                     StorageCleaner.cleanSendStaging(getApplication<CrocApp>())
                 } else if (state is CrocTransferState.StoreCompleted) {
+                    replaceFilesOnNextPick = true
                     saveStoreToHistory(state)
                     StorageCleaner.cleanSendStaging(getApplication<CrocApp>())
-                } else if (state is CrocTransferState.Error) {
+                } else if (state is CrocTransferState.Error || state is CrocTransferState.Cancelled) {
+                    replaceFilesOnNextPick = true
                     if (_uiState.value.sendMode != SendMode.FOLDER) {
                         StorageCleaner.cleanSendStaging(getApplication<CrocApp>())
                     }
@@ -151,8 +155,11 @@ class SendViewModel(application: Application) : AndroidViewModel(application) {
                 null
             }
         }
+        val shouldReplace = replaceFilesOnNextPick
+        replaceFilesOnNextPick = false
         _uiState.update { state ->
-            val merged = (state.selectedFiles + newFiles).distinctBy { it.uri.toString() }
+            val baseFiles = if (shouldReplace) emptyList() else state.selectedFiles
+            val merged = (baseFiles + newFiles).distinctBy { it.uri.toString() }
             state.copy(
                 selectedFiles = merged,
                 selectedBytes = merged.sumOf { it.size }
@@ -171,6 +178,7 @@ class SendViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearFiles() {
+        replaceFilesOnNextPick = false
         _uiState.update { it.copy(selectedFiles = emptyList(), selectedBytes = 0) }
         StorageCleaner.cleanSendStaging(getApplication<CrocApp>())
     }
@@ -414,6 +422,7 @@ class SendViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startSend(engine: CrocEngine? = null) {
+        replaceFilesOnNextPick = false
         viewModelScope.launch {
             val state = _uiState.value
             if (!state.hasContent) return@launch
@@ -506,6 +515,7 @@ class SendViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun resetSession() {
+        replaceFilesOnNextPick = false
         crocProcess.reset()
         val path = _uiState.value.selectedFolderPath
         if (path != null) {

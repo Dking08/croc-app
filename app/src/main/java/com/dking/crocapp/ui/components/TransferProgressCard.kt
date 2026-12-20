@@ -350,20 +350,11 @@ fun TransferProgressCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(CircleShape)
-                                        .background(accentContainer),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CheckCircle,
-                                        contentDescription = null,
-                                        tint = accentColor,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
+                                CompletedCheckBadge(
+                                    accentColor = accentColor,
+                                    accentContainer = accentContainer,
+                                    badgeSize = 42.dp
+                                )
                                 Column(
                                     modifier = Modifier.weight(1f),
                                     verticalArrangement = Arrangement.spacedBy(2.dp)

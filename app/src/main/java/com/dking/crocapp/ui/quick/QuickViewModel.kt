@@ -120,7 +120,8 @@ class QuickViewModel(application: Application) : AndroidViewModel(application) {
                         val receivedText = state.receivedText
                         val prefs = prefsRepo.preferencesFlow.first()
                         val customUri = prefs.receiveLocationUri.takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it) }
-                        val receivedFiles = if (state.isTextTransfer) {
+                        val isReceiveAction = _uiState.value.lastAction in listOf("receive", "qr")
+                        val receivedFiles = if (!isReceiveAction || state.isTextTransfer) {
                             emptyList()
                         } else {
                             publishReceivedFiles(customUri, prefs.receiveConflictStrategy)
@@ -225,6 +226,8 @@ class QuickViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             crocProcess.reset()
+            currentOutputDir?.deleteRecursively()
+            currentOutputDir = null
             kotlinx.coroutines.delay(50)
 
             val filePaths = copyFilesToInternal(uris)
@@ -273,6 +276,8 @@ class QuickViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             crocProcess.reset()
+            currentOutputDir?.deleteRecursively()
+            currentOutputDir = null
             kotlinx.coroutines.delay(50)
             crocProcess.sendText(text, code, engine = targetEngine)
         }

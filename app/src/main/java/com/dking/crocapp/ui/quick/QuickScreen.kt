@@ -73,6 +73,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Upload
 import com.dking.crocapp.croc.CrocEngine
+import com.dking.crocapp.ui.components.CompletedCheckBadge
 import com.dking.crocapp.ui.components.EngineBadge
 import com.dking.crocapp.ui.components.ReceiveCodeInputDialog
 import androidx.compose.material3.AlertDialog
@@ -1102,20 +1103,11 @@ private fun QuickCompletedBanner(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(accentContainer),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.CheckCircle,
-                contentDescription = null,
-                tint = accentColor,
-                modifier = Modifier.size(24.dp)
-            )
-        }
+        CompletedCheckBadge(
+            accentColor = accentColor,
+            accentContainer = accentContainer,
+            badgeSize = 44.dp
+        )
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp)

@@ -114,6 +114,7 @@ import com.dking.crocapp.ui.components.TvEditableFieldRow
 import com.dking.crocapp.ui.components.formatBytes
 import com.dking.crocapp.ui.components.progressBorder
 import com.dking.crocapp.ui.util.hasRealDocumentPicker
+import com.dking.crocapp.ui.util.preventParentPagerSwipe
 import com.dking.crocapp.ui.util.rememberHasCamera
 import com.dking.crocapp.ui.util.rememberIsTvDevice
 import com.dking.crocapp.ui.util.safeLaunchPicker
@@ -612,6 +613,7 @@ fun ReceiveScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .preventParentPagerSwipe()
                                             .horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {

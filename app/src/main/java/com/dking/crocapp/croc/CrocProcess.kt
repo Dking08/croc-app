@@ -73,6 +73,38 @@ class CrocProcess(
             !forceLocal && (hasProxy || engine == CrocEngine.LEGACY)
         internal val verificationWords = Regex("""^Verification words: ([a-z]+ [a-z]+)$""")
         internal val progressLineRegex = Regex("""^\s*(?:(\d+)/(\d+)\s+)?(.+?)\s+(\d+)%\s*\|.*?\|\s*\((.+?)\)\s*(?:(\d+)/(\d+))?""")
+        internal val speedRegex = Regex("""(\d+(?:\.\d+)?)\s*([kKmMgGtT]?[bB])/s""")
+        internal val etaBracketRegex = Regex("""\[[^:\]]*:([^\]]+)\]""")
+
+        internal fun parseSpeedBytesPerSec(text: String): Long {
+            val match = speedRegex.find(text) ?: return 0L
+            val num = match.groupValues[1].toDoubleOrNull() ?: return 0L
+            return when (match.groupValues[2].lowercase()) {
+                "b" -> num.toLong()
+                "kb" -> (num * 1024.0).toLong()
+                "mb" -> (num * 1024.0 * 1024.0).toLong()
+                "gb" -> (num * 1024.0 * 1024.0 * 1024.0).toLong()
+                "tb" -> (num * 1024.0 * 1024.0 * 1024.0 * 1024.0).toLong()
+                else -> 0L
+            }
+        }
+
+        internal fun parseCrocDurationSeconds(text: String): Int {
+            val cleaned = text.trim().lowercase()
+            if (cleaned.isBlank()) return 0
+            val hours = Regex("""(\d+)h""").find(cleaned)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val mins = Regex("""(\d+)m(?!s)""").find(cleaned)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val secs = Regex("""(\d+)s""").find(cleaned)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val total = hours * 3600 + mins * 60 + secs
+            if (total > 0) return total
+            val ms = Regex("""(\d+)ms""").find(cleaned)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            return if (ms > 0) 1 else 0
+        }
+
+        internal fun parseEtaSecondsFromLine(line: String): Int {
+            val match = etaBracketRegex.find(line) ?: return 0
+            return parseCrocDurationSeconds(match.groupValues[1])
+        }
 
         internal fun isCouldNotSecureChannel(result: ProcessResult): Boolean {
             if (result.exitCode == 0) return false
@@ -132,6 +164,9 @@ class CrocProcess(
             }
             if ("bad password" in fullOutput) {
                 return "Transfer failed: Incorrect relay password."
+            }
+            if ("unexpected eof" in fullOutput || Regex("""\beof\b""", RegexOption.IGNORE_CASE).containsMatchIn(fullOutput)) {
+                return "An error occurred in croc connection logic (EOF). Please try again."
             }
 
             val usefulLine = outputTail
@@ -881,6 +916,8 @@ class CrocProcess(
         var storeDownloadsLimit = 0
         var nextIsBrowserLink = false
         var nextIsCliToken = false
+        var lastSpeedBytesPerSec = 0L
+        var lastEtaSeconds = 0
 
         // Output patterns shared by the current and legacy engines.
         // Matches: "Sending (->1.2.3.4:9009)", "Receiving (<-1.2.3.4:9009)", or "Sending (10.0.0.1->1.2.3.4)"
@@ -1023,6 +1060,13 @@ class CrocProcess(
                     val currentFileNum = bundleFile.toIntOrNull() ?: file.toIntOrNull()
                     val totalFileNum = bundleCount.toIntOrNull() ?: count.toIntOrNull()
 
+                    val parsedSpeed = parseSpeedBytesPerSec(sizeSection).takeIf { it > 0L } ?: parseSpeedBytesPerSec(l)
+                    if (parsedSpeed > 0L) lastSpeedBytesPerSec = parsedSpeed
+                    val hasEtaBracket = etaBracketRegex.containsMatchIn(l)
+                    val parsedEta = if (hasEtaBracket) parseEtaSecondsFromLine(l) else lastEtaSeconds
+                    if (hasEtaBracket) lastEtaSeconds = parsedEta
+                    val effectiveSpeed = if (parsedSpeed > 0L) parsedSpeed else lastSpeedBytesPerSec
+
                     var cleanedName = rawName
                     if (cleanedName.startsWith("Uploading ", ignoreCase = true)) {
                         cleanedName = cleanedName.substring(10).trim()
@@ -1062,6 +1106,8 @@ class CrocProcess(
                             currentFilePercent = percent,
                             bytesTransferred = transferredBytes.coerceAtMost(totalBytes),
                             totalBytes = totalBytes,
+                            speedBytesPerSec = effectiveSpeed,
+                            etaSeconds = parsedEta,
                             peerIp = peerIp
                         )
                         continue
@@ -1120,6 +1166,8 @@ class CrocProcess(
                         currentFilePercent = percent,
                         bytesTransferred = bytesTransferred.coerceAtMost(totalBytes.coerceAtLeast(1)),
                         totalBytes = totalBytes.coerceAtLeast(1),
+                        speedBytesPerSec = effectiveSpeed,
+                        etaSeconds = parsedEta,
                         peerIp = peerIp
                     )
                     continue
@@ -1218,6 +1266,11 @@ class CrocProcess(
                 if (!l.contains("Hashing")) {
                     Regex("(\\d+)%").find(l)?.let { match ->
                         val percent = match.groupValues[1].toIntOrNull() ?: 0
+                        val parsedSpeed = parseSpeedBytesPerSec(l)
+                        if (parsedSpeed > 0L) lastSpeedBytesPerSec = parsedSpeed
+                        val hasEtaBracket = etaBracketRegex.containsMatchIn(l)
+                        val parsedEta = if (hasEtaBracket) parseEtaSecondsFromLine(l) else lastEtaSeconds
+                        if (hasEtaBracket) lastEtaSeconds = parsedEta
                         val effectiveTotalFiles = if (initialFileNames.isNotEmpty()) {
                             initialFileNames.size
                         } else {
@@ -1231,6 +1284,8 @@ class CrocProcess(
                             currentFilePercent = percent,
                             bytesTransferred = totalBytes * percent / 100,
                             totalBytes = totalBytes.coerceAtLeast(1),
+                            speedBytesPerSec = lastSpeedBytesPerSec,
+                            etaSeconds = parsedEta,
                             peerIp = peerIp
                         )
                     }

@@ -57,6 +57,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -92,6 +93,7 @@ import com.dking.crocapp.ui.settings.SettingsViewModel
 import com.dking.crocapp.ui.theme.CrocTheme
 import com.dking.crocapp.ui.util.LocalHasCamera
 import com.dking.crocapp.ui.util.LocalIsTvDevice
+import com.dking.crocapp.ui.util.LocalPagerSwipeLock
 import com.dking.crocapp.ui.util.hasCameraHardware
 import com.dking.crocapp.ui.util.isTvDevice
 import com.dking.crocapp.ui.util.rememberIsTvDevice
@@ -212,6 +214,12 @@ fun CrocApp(
     val showBottomBar = currentRoute == null || currentRoute == tabsRoute
     val isTv = rememberIsTvDevice()
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { CrocDestination.bottomNavItems.size })
+    val pagerSwipeLockKeys = remember { mutableStateMapOf<Any, Boolean>() }
+    val onPagerSwipeLock: (Any, Boolean) -> Unit = remember {
+        { key, locked ->
+            if (locked) pagerSwipeLockKeys[key] = true else pagerSwipeLockKeys.remove(key)
+        }
+    }
 
     val sendViewModel: SendViewModel = viewModel()
     val receiveViewModel: ReceiveViewModel = viewModel()
@@ -384,12 +392,13 @@ fun CrocApp(
                 }
             ) {
                 composable(tabsRoute) {
-                    HorizontalPager(
-                        state = pagerState,
-                        beyondViewportPageCount = 2,
-                        userScrollEnabled = !isTv,
-                        modifier = Modifier.fillMaxSize()
-                    ) { page ->
+                    CompositionLocalProvider(LocalPagerSwipeLock provides onPagerSwipeLock) {
+                        HorizontalPager(
+                            state = pagerState,
+                            beyondViewportPageCount = 2,
+                            userScrollEnabled = !isTv && pagerSwipeLockKeys.isEmpty(),
+                            modifier = Modifier.fillMaxSize()
+                        ) { page ->
                         when (page) {
                             0 -> SendScreen(
                                 viewModel = sendViewModel,
@@ -424,6 +433,7 @@ fun CrocApp(
                                     navigateToSecondary(CrocDestination.Settings.route)
                                 }
                             )
+                        }
                         }
                     }
                 }

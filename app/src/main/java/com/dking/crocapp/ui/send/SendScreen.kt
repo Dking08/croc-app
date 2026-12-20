@@ -169,6 +169,7 @@ import com.dking.crocapp.ui.components.formatBytes
 import com.dking.crocapp.ui.components.generateQrCodeBitmap
 import com.dking.crocapp.ui.components.progressBorder
 import com.dking.crocapp.ui.util.hasRealDocumentPicker
+import com.dking.crocapp.ui.util.preventParentPagerSwipe
 import com.dking.crocapp.ui.util.rememberIsTvDevice
 import com.dking.crocapp.ui.util.safeLaunchPicker
 import com.dking.crocapp.ui.util.tvFocusOutline
@@ -390,21 +391,104 @@ fun SendScreen(
         ) {
             Spacer(modifier = Modifier.height(2.dp))
 
-            // ──── Delivery Options at Top: Store Config OR Direct Secret Code ────
+            // ──── Delivery Mode Toggle + Options at Top ────
             AnimatedVisibility(
                 visible = !showTransferSection,
                 enter = expandVertically(tween(260, easing = FastOutSlowInEasing)) + fadeIn(tween(220)),
                 exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(150))
             ) {
-                if (uiState.isStoreMode) {
-                    StoreConfigurationCard(
-                        expiration = uiState.storeExpiration,
-                        downloads = uiState.storeDownloads,
-                        enabled = !isTransferActive,
-                        onExpirationChange = { viewModel.setStoreExpiration(it) },
-                        onDownloadsChange = { viewModel.setStoreDownloads(it) }
-                    )
-                } else {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // Compact Direct / Store selector anchored at top (out of bottom thumb zone)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            val deliveryOptions = listOf(
+                                Triple(DeliveryMode.DIRECT, stringResource(R.string.delivery_mode_direct), Icons.AutoMirrored.Rounded.Send),
+                                Triple(DeliveryMode.STORE, stringResource(R.string.delivery_mode_store), Icons.Rounded.CloudUpload)
+                            )
+                            deliveryOptions.forEach { (mode, label, icon) ->
+                                val selected = uiState.deliveryMode == mode
+                                val pillBg by animateColorAsState(
+                                    targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                                    animationSpec = tween(200),
+                                    label = "deliveryModeBg"
+                                )
+                                val pillFg by animateColorAsState(
+                                    targetValue = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    animationSpec = tween(200),
+                                    label = "deliveryModeFg"
+                                )
+                                Surface(
+                                    onClick = {
+                                        if (!isTransferActive) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            viewModel.setDeliveryMode(mode)
+                                        }
+                                    },
+                                    enabled = !isTransferActive,
+                                    shape = CircleShape,
+                                    color = pillBg,
+                                    contentColor = pillFg,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp)
+                                        .tvFocusOutline(shape = CircleShape, focusedScale = 1.03f)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                                    ) {
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    AnimatedContent(
+                        targetState = uiState.isStoreMode,
+                        transitionSpec = {
+                            val dir = if (targetState) 1 else -1
+                            (slideInHorizontally(
+                                initialOffsetX = { dir * it / 5 },
+                                animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
+                            ) + fadeIn(tween(200, easing = FastOutSlowInEasing))) togetherWith
+                                (slideOutHorizontally(
+                                    targetOffsetX = { -dir * it / 5 },
+                                    animationSpec = tween(170, easing = FastOutSlowInEasing)
+                                ) + fadeOut(tween(150)))
+                        },
+                        label = "deliveryOptionsCard"
+                    ) { isStore ->
+                        if (isStore) {
+                            StoreConfigurationCard(
+                                expiration = uiState.storeExpiration,
+                                downloads = uiState.storeDownloads,
+                                enabled = !isTransferActive,
+                                onExpirationChange = { viewModel.setStoreExpiration(it) },
+                                onDownloadsChange = { viewModel.setStoreDownloads(it) }
+                            )
+                        } else {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(
@@ -620,6 +704,7 @@ fun SendScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .preventParentPagerSwipe()
                                             .horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
@@ -676,6 +761,8 @@ fun SendScreen(
                                     )
                                 }
                             }
+                        }
+                    }
                         }
                     }
                 }
@@ -1218,127 +1305,6 @@ fun SendScreen(
                 }
             }
 
-            // ──── Mode Switch Banners at the Bottom ────
-        if (!isTransferActive && !isStoreCompleted) {
-                if (!uiState.isStoreMode) {
-                    // Switch to Store Mode Card
-                    Surface(
-                        onClick = { viewModel.setDeliveryMode(DeliveryMode.STORE) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .tvFocusOutline(shape = MaterialTheme.shapes.large),
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.CloudUpload,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = stringResource(R.string.mode_switch_store_title),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.mode_switch_store_desc),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            Icon(
-                                Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                } else {
-                    // Switch to Normal Direct Mode Card
-                    Surface(
-                        onClick = { viewModel.setDeliveryMode(DeliveryMode.DIRECT) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .tvFocusOutline(shape = MaterialTheme.shapes.large),
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Rounded.Send,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = stringResource(R.string.mode_switch_normal_title),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.mode_switch_normal_desc),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            Icon(
-                                Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
             // Bottom padding for FAB clearance
             Spacer(modifier = Modifier.height(96.dp))
         }
@@ -1710,6 +1676,7 @@ private fun StoreConfigurationCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .preventParentPagerSwipe()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -1796,6 +1763,7 @@ private fun StoreConfigurationCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .preventParentPagerSwipe()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
