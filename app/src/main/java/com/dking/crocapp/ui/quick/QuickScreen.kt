@@ -1,6 +1,7 @@
 package com.dking.crocapp.ui.quick
 
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,6 +24,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
@@ -38,6 +40,7 @@ import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,6 +48,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -59,6 +63,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.pointerInput
@@ -132,15 +137,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
-import android.widget.Toast
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -173,6 +181,7 @@ import com.dking.crocapp.ui.receive.openReceivedFile
 import com.dking.crocapp.ui.receive.shareReceivedFile
 import com.dking.crocapp.ui.util.hasRealDocumentPicker
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -1732,74 +1741,46 @@ private fun quickTransferSubtitle(state: CrocTransferState, isSending: Boolean):
 }
 
 // ═══════════════════════════════════════════════════════════════
-// Section B: Quick Action Buttons — concave curved pills + circles
+// Section B: Quick Action Buttons — angled carved satellite circles + hero circles
 // ═══════════════════════════════════════════════════════════════
 
-/**
- * Mathematically smooth (G1-tangent) annular arc pill whose bottom edge curves gently
- * inward to match the circular Send / Receive button directly underneath it.
- * Built solely from concentric circular arcs + tangent semicircular caps (no kinks).
- */
-private class ArcHugPillShape(private val halfSweepDeg: Float = 15f) : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density
-    ): Outline {
-        val w = size.width
-        val h = size.height
-        val alphaDeg = halfSweepDeg.coerceIn(4f, 26f)
-        val alphaRad = Math.toRadians(alphaDeg.toDouble())
-        val sinA = sin(alphaRad).toFloat()
-        val cosA = cos(alphaRad).toFloat()
+private val QUICK_CHIP_GAP = 8.dp
+private const val QUICK_CHIP_RADIUS_RATIO = 0.50f
+private const val QUICK_CHIP_CARVE_RATIO = 0.44f
+private const val QUICK_CHIP_CORNER_RATIO = 1f / 6f
+private const val QUICK_CHIP_TILT_DEG = 22f
+private val QUICK_CHIP_STROKE_WIDTH = 2.dp
+private val QUICK_CHIP_ICON_SIZE = 26.dp
+private val QUICK_CLUSTER_SIDE_MARGIN = 8.dp
+private val QUICK_MAIN_MIN_SIZE = 96.dp
 
-        // Solve capR and rMid so the pill fills w x h cleanly:
-        //   w = 2 * capR + 2 * rMid * sinA
-        //   h = 2 * capR + rMid * (1 - cosA)
-        // Solving for rMid: (w - h) = rMid * (2*sinA - (1 - cosA))
-        val denom = (2f * sinA - (1f - cosA)).coerceAtLeast(0.05f)
-        val rMid = ((w - h) / denom).coerceAtLeast(h)
-        val sag = rMid * (1f - cosA)
-        val capR = ((h - sag) / 2f).coerceIn(2f, h / 2f)
+private data class CarvedChipSpec(
+    val chipRadius: Dp,
+    val cutoutRadius: Dp,
+    val carveDepth: Dp,
+    val cornerRadius: Dp,
+    val orbitDist: Dp,
+    val tiltDeg: Float
+)
 
-        val cx = w / 2f
-        val cy = capR + rMid
-        val rOut = rMid + capR
-        val rIn = (rMid - capR).coerceAtLeast(1f)
-
-        val rightCapX = cx + rMid * sinA
-        val leftCapX = cx - rMid * sinA
-        val capY = cy - rMid * cosA
-
-        val path = Path().apply {
-            arcTo(
-                rect = Rect(cx - rOut, cy - rOut, cx + rOut, cy + rOut),
-                startAngleDegrees = -90f - alphaDeg,
-                sweepAngleDegrees = 2f * alphaDeg,
-                forceMoveTo = false
-            )
-            arcTo(
-                rect = Rect(rightCapX - capR, capY - capR, rightCapX + capR, capY + capR),
-                startAngleDegrees = -90f + alphaDeg,
-                sweepAngleDegrees = 180f,
-                forceMoveTo = false
-            )
-            arcTo(
-                rect = Rect(cx - rIn, cy - rIn, cx + rIn, cy + rIn),
-                startAngleDegrees = -90f + alphaDeg,
-                sweepAngleDegrees = -2f * alphaDeg,
-                forceMoveTo = false
-            )
-            arcTo(
-                rect = Rect(leftCapX - capR, capY - capR, leftCapX + capR, capY + capR),
-                startAngleDegrees = 90f - alphaDeg,
-                sweepAngleDegrees = 180f,
-                forceMoveTo = false
-            )
-            close()
-        }
-        return Outline.Generic(path)
-    }
+private fun computeCarvedChipSpec(
+    circleRadius: Dp,
+    gap: Dp,
+    tiltDeg: Float
+): CarvedChipSpec {
+    val chipRadius = circleRadius * QUICK_CHIP_RADIUS_RATIO
+    val cutoutRadius = circleRadius + gap
+    val carveDepth = chipRadius * QUICK_CHIP_CARVE_RATIO
+    val cornerRadius = chipRadius * QUICK_CHIP_CORNER_RATIO
+    val orbitDist = cutoutRadius + chipRadius - carveDepth
+    return CarvedChipSpec(
+        chipRadius = chipRadius,
+        cutoutRadius = cutoutRadius,
+        carveDepth = carveDepth,
+        cornerRadius = cornerRadius,
+        orbitDist = orbitDist,
+        tiltDeg = tiltDeg
+    )
 }
 
 @Composable
@@ -1970,20 +1951,33 @@ private fun QuickActionButtons(
     modifier: Modifier = Modifier
 ) {
     val isTv = rememberIsTvDevice()
-    val mainSize = if (isTv) 132.dp else 144.dp
+    val baseMainSize = if (isTv) 132.dp else 144.dp
     val mainIconSize = if (isTv) 32.dp else 34.dp
     val gapBetweenMains = if (isTv) 24.dp else 18.dp
-    // Exact mathematical tangent symmetry: pillTiltDeg = 90 - orbitAngleDeg
-    val orbitAngleDeg = if (isTv) 62f else 72f
-    val pillTiltDeg = if (isTv) 20f else 18f
+
+    // Shrink the hero circles on narrow windows (small phones, split-screen, foldable cover
+    // screens) so they never clip; the carved chips are built from circleRadius so they follow.
+    BoxWithConstraints(modifier = modifier) {
+    val fitSize = (maxWidth - gapBetweenMains) / 2f - QUICK_CLUSTER_SIDE_MARGIN
+    val mainSize = minOf(baseMainSize, fitSize).coerceAtLeast(QUICK_MAIN_MIN_SIZE)
+    val circleRadius = mainSize / 2f
+    val clipSpec = computeCarvedChipSpec(
+        circleRadius = circleRadius,
+        gap = QUICK_CHIP_GAP,
+        tiltDeg = -QUICK_CHIP_TILT_DEG
+    )
+    val qrSpec = computeCarvedChipSpec(
+        circleRadius = circleRadius,
+        gap = QUICK_CHIP_GAP,
+        tiltDeg = QUICK_CHIP_TILT_DEG
+    )
 
     CurvedActionCluster(
-        modifier = modifier,
+        modifier = Modifier,
         mainSize = mainSize,
         gapBetweenMains = gapBetweenMains,
-        orbitAngleDeg = orbitAngleDeg,
-        pillTiltDeg = pillTiltDeg,
-        gapToPill = 10.dp
+        clipSpec = clipSpec,
+        qrSpec = qrSpec
     ) {
         // Slot 0: Send (left hero circle)
         QuickCircleButton(
@@ -2027,46 +2021,44 @@ private fun QuickActionButtons(
             iconSize = mainIconSize
         )
 
-        // Slot 2: Clipboard (smooth curved arc pill hugging Send)
-        QuickCurvedPill(
+        // Slot 2: Clipboard (angled small circle carved by Send circle, outlined in strong primary)
+        QuickCarvedCircleChip(
             icon = Icons.Rounded.ContentCopy,
             label = stringResource(R.string.quick_clipboard_label),
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            spec = clipSpec,
+            accentColor = MaterialTheme.colorScheme.primary,
             enabled = enabled,
-            rotationDeg = -pillTiltDeg,
             onClick = onClipboardSendTap
         )
 
-        // Slot 3: Scan QR (identical smooth curved arc pill hugging Receive)
+        // Slot 3: Scan QR (mirrored small circle carved by Receive circle, outlined in strong tertiary)
         if (showQrReceive) {
-            QuickCurvedPill(
+            QuickCarvedCircleChip(
                 icon = Icons.Rounded.QrCodeScanner,
                 label = stringResource(R.string.action_scan_qr),
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                spec = qrSpec,
+                accentColor = MaterialTheme.colorScheme.tertiary,
                 enabled = enabled,
-                rotationDeg = pillTiltDeg,
                 onClick = onQrReceiveTap
             )
         } else {
             Spacer(modifier = Modifier.size(0.dp))
         }
     }
+    }
 }
 
 /**
- * Places Send & Receive side-by-side and orbits Clipboard & Scan QR symmetrically
- * along their upper-left and upper-right arcs so both pills mirror each other cleanly.
+ * Places Send & Receive side-by-side and positions each angled carved chip relative to its hero
+ * circle center so the concave bottom curve hugs the hero button with a uniform radial gap.
  */
 @Composable
 private fun CurvedActionCluster(
     modifier: Modifier = Modifier,
     mainSize: Dp,
     gapBetweenMains: Dp,
-    orbitAngleDeg: Float,
-    pillTiltDeg: Float,
-    gapToPill: Dp,
+    clipSpec: CarvedChipSpec,
+    qrSpec: CarvedChipSpec,
     content: @Composable () -> Unit
 ) {
     Layout(content = content, modifier = modifier) { measurables, constraints ->
@@ -2074,7 +2066,6 @@ private fun CurvedActionCluster(
 
         val mainPx = mainSize.roundToPx()
         val gapPx = gapBetweenMains.roundToPx()
-        val pillGapPx = gapToPill.roundToPx()
 
         val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
         val mainConstraints = looseConstraints.copy(maxWidth = mainPx, maxHeight = mainPx)
@@ -2089,34 +2080,36 @@ private fun CurvedActionCluster(
         val sendCenterX = centerX - gapPx / 2 - mainPx / 2
         val recvCenterX = centerX + gapPx / 2 + mainPx / 2
 
-        val angleRad = Math.toRadians(orbitAngleDeg.toDouble())
-        val cosA = cos(angleRad)
-        val sinA = sin(angleRad)
+        val clipAngleRad = Math.toRadians((-90f + clipSpec.tiltDeg).toDouble())
+        val clipOrbitPx = clipSpec.orbitDist.toPx()
+        val clipDx = (clipOrbitPx * cos(clipAngleRad)).roundToInt()
+        val clipDy = (clipOrbitPx * sin(clipAngleRad)).roundToInt()
 
-        val maxPillH = maxOf(clipPlaceable.height, qrPlaceable.height)
-        val maxPillW = maxOf(clipPlaceable.width, qrPlaceable.width)
-        val orbitR = mainPx / 2f + pillGapPx + maxPillH / 2f
+        val qrAngleRad = Math.toRadians((-90f + qrSpec.tiltDeg).toDouble())
+        val qrOrbitPx = qrSpec.orbitDist.toPx()
+        val qrDx = (qrOrbitPx * cos(qrAngleRad)).roundToInt()
+        val qrDy = (qrOrbitPx * sin(qrAngleRad)).roundToInt()
 
-        val rotRad = Math.toRadians(pillTiltDeg.toDouble())
-        val cosR = abs(cos(rotRad))
-        val sinR = abs(sin(rotRad))
-        val pillHalfW = (maxPillW / 2f * cosR + maxPillH / 2f * sinR).roundToInt()
-        val pillHalfH = (maxPillW / 2f * sinR + maxPillH / 2f * cosR).roundToInt()
+        val topExtentPx = maxOf(
+            -clipDy + clipSpec.chipRadius.toPx(),
+            -qrDy + qrSpec.chipRadius.toPx()
+        ) + 6.dp.toPx()
 
-        // Symmetric offset so left & right pills never drift differently
-        val maxAllowedRadialX = (sendCenterX - pillHalfW).coerceAtLeast(0)
-        val radialX = (orbitR * cosA).roundToInt().coerceAtMost(maxAllowedRadialX)
-        val radialYFromMain = -(orbitR * sinA).roundToInt()
-
-        val clipCenterX = sendCenterX - radialX
-        val qrCenterX = recvCenterX + radialX
-
-        val pillTopFromMain = radialYFromMain - pillHalfH
-        val highestOffset = minOf(pillTopFromMain, -mainPx / 2)
-        val mainCenterY = -highestOffset
+        val mainCenterY = topExtentPx.roundToInt()
         val totalHeight = mainCenterY + mainPx / 2
 
         layout(width, totalHeight) {
+            // Place satellite chips before hero circles so Send & Receive keep z-priority inside R
+            clipPlaceable.place(
+                x = sendCenterX + clipDx - clipPlaceable.width / 2,
+                y = mainCenterY + clipDy - clipPlaceable.height / 2
+            )
+            if (qrPlaceable.width > 0) {
+                qrPlaceable.place(
+                    x = recvCenterX + qrDx - qrPlaceable.width / 2,
+                    y = mainCenterY + qrDy - qrPlaceable.height / 2
+                )
+            }
             sendPlaceable.place(
                 x = sendCenterX - sendPlaceable.width / 2,
                 y = mainCenterY - sendPlaceable.height / 2
@@ -2125,16 +2118,6 @@ private fun CurvedActionCluster(
                 x = recvCenterX - recvPlaceable.width / 2,
                 y = mainCenterY - recvPlaceable.height / 2
             )
-            clipPlaceable.place(
-                x = clipCenterX - clipPlaceable.width / 2,
-                y = mainCenterY + radialYFromMain - clipPlaceable.height / 2
-            )
-            if (qrPlaceable.width > 0) {
-                qrPlaceable.place(
-                    x = qrCenterX - qrPlaceable.width / 2,
-                    y = mainCenterY + radialYFromMain - qrPlaceable.height / 2
-                )
-            }
         }
     }
 }
@@ -2143,67 +2126,216 @@ private fun CurvedActionCluster(
 // Button Components
 // ═══════════════════════════════════════════════════════════════
 
+/**
+ * Builds a tangent-continuous small circle whose bottom arc is carved concentrically by the
+ * larger hero circle (`cutoutRadius`), joined cleanly by circular fillets of `cornerRadius`.
+ */
+private fun buildCarvedCirclePath(
+    size: Size,
+    spec: CarvedChipSpec,
+    density: Density
+): Path {
+    val chipRadiusPx = with(density) { spec.chipRadius.toPx() }
+    val cutoutRadiusPx = with(density) { spec.cutoutRadius.toPx() }
+    val cornerRadiusPx = with(density) { spec.cornerRadius.toPx() }
+        .coerceIn(1f, chipRadiusPx * 0.35f)
+    val orbitPx = with(density) { spec.orbitDist.toPx() }
+
+    val chipCx = size.width / 2f
+    val chipCy = size.height / 2f
+
+    val rayAngleDeg = -90f + spec.tiltDeg
+    val rayAngleRad = Math.toRadians(rayAngleDeg.toDouble())
+    val backAngleDeg = rayAngleDeg + 180f
+
+    val bigCx = chipCx - orbitPx * cos(rayAngleRad).toFloat()
+    val bigCy = chipCy - orbitPx * sin(rayAngleRad).toFloat()
+
+    val a = orbitPx
+    val b = (chipRadiusPx - cornerRadiusPx).coerceAtLeast(1f)
+    val c = cutoutRadiusPx + cornerRadiusPx
+
+    // Guard triangle inequality on extreme narrow layouts
+    if (a >= b + c || a <= abs(c - b)) {
+        return Path().apply {
+            addOval(Rect(chipCx - chipRadiusPx, chipCy - chipRadiusPx, chipCx + chipRadiusPx, chipCy + chipRadiusPx))
+        }
+    }
+
+    val cosAlpha = ((a * a + b * b - c * c) / (2f * a * b)).coerceIn(-1f, 1f)
+    val cosBeta = ((a * a + c * c - b * b) / (2f * a * c)).coerceIn(-1f, 1f)
+    val alphaDeg = Math.toDegrees(acos(cosAlpha).toDouble()).toFloat()
+    val betaDeg = Math.toDegrees(acos(cosBeta).toDouble()).toFloat()
+
+    val fLeftAngleRad = Math.toRadians((rayAngleDeg - betaDeg).toDouble())
+    val fLeftCx = bigCx + c * cos(fLeftAngleRad).toFloat()
+    val fLeftCy = bigCy + c * sin(fLeftAngleRad).toFloat()
+
+    val fRightAngleRad = Math.toRadians((rayAngleDeg + betaDeg).toDouble())
+    val fRightCx = bigCx + c * cos(fRightAngleRad).toFloat()
+    val fRightCy = bigCy + c * sin(fRightAngleRad).toFloat()
+
+    return Path().apply {
+        // 1. Left corner fillet (cutout circle -> small circle)
+        arcTo(
+            rect = Rect(
+                fLeftCx - cornerRadiusPx,
+                fLeftCy - cornerRadiusPx,
+                fLeftCx + cornerRadiusPx,
+                fLeftCy + cornerRadiusPx
+            ),
+            startAngleDegrees = (rayAngleDeg - betaDeg) + 180f,
+            sweepAngleDegrees = alphaDeg + betaDeg,
+            forceMoveTo = true
+        )
+        // 2. Main top/outer circular arc
+        arcTo(
+            rect = Rect(
+                chipCx - chipRadiusPx,
+                chipCy - chipRadiusPx,
+                chipCx + chipRadiusPx,
+                chipCy + chipRadiusPx
+            ),
+            startAngleDegrees = backAngleDeg + alphaDeg,
+            sweepAngleDegrees = 360f - 2f * alphaDeg,
+            forceMoveTo = false
+        )
+        // 3. Right corner fillet (small circle -> cutout circle)
+        arcTo(
+            rect = Rect(
+                fRightCx - cornerRadiusPx,
+                fRightCy - cornerRadiusPx,
+                fRightCx + cornerRadiusPx,
+                fRightCy + cornerRadiusPx
+            ),
+            startAngleDegrees = backAngleDeg - alphaDeg,
+            sweepAngleDegrees = alphaDeg + betaDeg,
+            forceMoveTo = false
+        )
+        // 4. Concave bottom carved arc concentric with the larger circle
+        arcTo(
+            rect = Rect(
+                bigCx - cutoutRadiusPx,
+                bigCy - cutoutRadiusPx,
+                bigCx + cutoutRadiusPx,
+                bigCy + cutoutRadiusPx
+            ),
+            startAngleDegrees = rayAngleDeg + betaDeg,
+            sweepAngleDegrees = -2f * betaDeg,
+            forceMoveTo = false
+        )
+        close()
+    }
+}
+
 @Composable
-private fun QuickCurvedPill(
+private fun QuickCarvedCircleChip(
     icon: ImageVector,
     label: String,
-    containerColor: Color,
-    contentColor: Color,
+    spec: CarvedChipSpec,
+    accentColor: Color,
     enabled: Boolean,
-    rotationDeg: Float,
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val isTv = rememberIsTvDevice()
+    val inputModeManager = LocalInputModeManager.current
+    var isFocused by remember { mutableStateOf(false) }
+    val showFocus = isFocused && (isTv || inputModeManager.inputMode == InputMode.Keyboard)
 
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.93f else 1f,
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.94f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
         ),
-        label = "pillScale"
+        label = "carvedChipScale"
     )
-    val pillShape = remember { ArcHugPillShape(halfSweepDeg = 14f) }
+    val focusScale by animateFloatAsState(
+        targetValue = if (showFocus) 1.06f else 1f,
+        animationSpec = tween(durationMillis = 90),
+        label = "carvedChipFocusScale"
+    )
+    val scale = pressScale * focusScale
 
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = pillShape,
-        color = if (enabled) containerColor else containerColor.copy(alpha = 0.4f),
-        contentColor = contentColor,
-        tonalElevation = 1.dp,
-        shadowElevation = 0.dp,
-        interactionSource = interactionSource,
+    val chipSize = spec.chipRadius * 2f
+    val effectiveAccent = if (enabled) accentColor else accentColor.copy(alpha = 0.45f)
+    val pressedTintAlpha by animateFloatAsState(
+        targetValue = if (isPressed) 0.14f else 0f,
+        animationSpec = tween(durationMillis = 110),
+        label = "carvedChipTint"
+    )
+
+    val density = LocalDensity.current
+    val carvedShape = remember(spec, density) {
+        object : Shape {
+            override fun createOutline(
+                size: Size,
+                layoutDirection: LayoutDirection,
+                density: Density
+            ): Outline = Outline.Generic(buildCarvedCirclePath(size, spec, density))
+        }
+    }
+
+    // Center the icon + label inside the carved interior rather than the uncarved circle center
+    val rayAngleRad = Math.toRadians((-90f + spec.tiltDeg).toDouble())
+    val centroidShift = spec.carveDepth / 2f
+    val contentOffsetX = centroidShift * cos(rayAngleRad).toFloat()
+    val contentOffsetY = centroidShift * sin(rayAngleRad).toFloat()
+
+    Box(
         modifier = Modifier
-            .width(124.dp)
-            .height(44.dp)
+            .size(chipSize)
             .graphicsLayer {
-                rotationZ = rotationDeg
                 scaleX = scale
                 scaleY = scale
-            }
-            .tvFocusOutline(shape = pillShape, focusedScale = 1.06f)
+            },
+        contentAlignment = Alignment.Center
     ) {
-        Row(
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val path = buildCarvedCirclePath(size, spec, this)
+            if (pressedTintAlpha > 0f) {
+                drawPath(
+                    path = path,
+                    color = effectiveAccent.copy(alpha = pressedTintAlpha)
+                )
+            }
+            if (showFocus) {
+                drawPath(
+                    path = path,
+                    color = accentColor.copy(alpha = 0.45f),
+                    style = Stroke(width = QUICK_CHIP_STROKE_WIDTH.toPx() + 5.dp.toPx())
+                )
+            }
+            drawPath(
+                path = path,
+                color = effectiveAccent,
+                style = Stroke(width = QUICK_CHIP_STROKE_WIDTH.toPx())
+            )
+        }
+
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 10.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                .clip(carvedShape)
+                .onFocusChanged { isFocused = it.isFocused }
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
+                    role = Role.Button,
+                    onClick = onClick
+                ),
+            contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
+                contentDescription = label,
+                tint = effectiveAccent,
+                modifier = Modifier
+                    .offset(x = contentOffsetX, y = contentOffsetY)
+                    .size(QUICK_CHIP_ICON_SIZE)
             )
         }
     }

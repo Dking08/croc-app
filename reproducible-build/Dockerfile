@@ -83,7 +83,7 @@ RUN curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSIO
     rm /tmp/gradle.zip
 
 # ── 5. reproducible-apk-tools (same as F-Droid uses via srclibs) ─────────────
-RUN git clone --depth 1 --branch v0.2.3 \
+RUN git clone --depth 1 --branch v0.3.0 \
         https://github.com/obfusk/reproducible-apk-tools.git \
         /opt/reproducible-apk-tools
 
