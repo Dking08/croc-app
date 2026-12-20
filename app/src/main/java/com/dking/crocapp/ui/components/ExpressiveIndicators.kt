@@ -33,11 +33,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
@@ -241,32 +244,42 @@ fun ExpressiveCircularProgressGauge(
 }
 
 /**
- * Subtle one-shot completion check badge: springs cleanly into view with a soft expanding halo ring.
+ * Celebratory one-shot completion check badge: springs into view, draws the checkmark stroke
+ * smoothly, and emits an unclipped radial ring & spark burst.
  */
 @Composable
 fun CompletedCheckBadge(
     accentColor: Color,
     accentContainer: Color,
     modifier: Modifier = Modifier,
-    badgeSize: Dp = 44.dp
+    badgeSize: Dp = 50.dp
 ) {
-    val scale = remember { Animatable(0.55f) }
-    val haloProgress = remember { Animatable(0f) }
+    val popScale = remember { Animatable(0.35f) }
+    val checkProgress = remember { Animatable(0f) }
+    val burstProgress = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
+        delay(80)
         launch {
-            scale.animateTo(
+            popScale.animateTo(
                 targetValue = 1f,
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMediumLow
+                    stiffness = 380f
                 )
             )
         }
         launch {
-            haloProgress.animateTo(
+            delay(90)
+            checkProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 620, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+            )
+        }
+        launch {
+            burstProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing)
             )
         }
     }
@@ -276,35 +289,68 @@ fun CompletedCheckBadge(
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val progress = haloProgress.value
-            if (progress in 0.01f..0.99f) {
-                val baseRadius = size.minDimension / 2f
-                val ringRadius = baseRadius * (1f + 0.65f * progress)
-                val alpha = (1f - progress) * 0.42f
+            val burst = burstProgress.value
+            if (burst in 0.01f..0.99f) {
+                val baseR = size.minDimension / 2f
                 drawCircle(
-                    color = accentColor.copy(alpha = alpha),
-                    radius = ringRadius,
-                    style = Stroke(width = 2.dp.toPx())
+                    color = accentColor.copy(alpha = (1f - burst) * 0.55f),
+                    radius = baseR * (1f + 0.72f * burst),
+                    style = Stroke(width = 2.4.dp.toPx())
                 )
+                val rayCount = 8
+                val innerR = baseR * (1.08f + 0.48f * burst)
+                val rayLen = 6.dp.toPx() * (1f - burst)
+                for (i in 0 until rayCount) {
+                    val rad = (i * (360f / rayCount) - 90f) * PI.toFloat() / 180f
+                    val cosA = cos(rad)
+                    val sinA = sin(rad)
+                    drawLine(
+                        color = accentColor.copy(alpha = (1f - burst) * 0.75f),
+                        start = Offset(center.x + innerR * cosA, center.y + innerR * sinA),
+                        end = Offset(center.x + (innerR + rayLen) * cosA, center.y + (innerR + rayLen) * sinA),
+                        strokeWidth = 2.4.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
             }
         }
-        Box(
+        Canvas(
             modifier = Modifier
                 .size(badgeSize)
                 .graphicsLayer {
-                    scaleX = scale.value
-                    scaleY = scale.value
+                    scaleX = popScale.value
+                    scaleY = popScale.value
                 }
-                .clip(CircleShape)
-                .background(accentContainer),
-            contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = Icons.Rounded.CheckCircle,
-                contentDescription = null,
-                tint = accentColor,
-                modifier = Modifier.size(badgeSize * 0.54f)
+            val radius = size.minDimension / 2f
+            drawCircle(color = accentContainer, radius = radius)
+            drawCircle(
+                color = accentColor.copy(alpha = 0.28f),
+                radius = radius - 1.dp.toPx(),
+                style = Stroke(width = 1.5.dp.toPx())
             )
+            val check = checkProgress.value
+            if (check > 0f) {
+                val w = size.width
+                val h = size.height
+                val fullPath = Path().apply {
+                    moveTo(w * 0.30f, h * 0.52f)
+                    lineTo(w * 0.44f, h * 0.66f)
+                    lineTo(w * 0.72f, h * 0.36f)
+                }
+                val partialPath = Path()
+                val measure = PathMeasure().apply { setPath(fullPath, false) }
+                measure.getSegment(0f, measure.length * check.coerceIn(0f, 1f), partialPath, true)
+                drawPath(
+                    path = partialPath,
+                    color = accentColor,
+                    style = Stroke(
+                        width = 3.2.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
+                )
+            }
         }
     }
 }

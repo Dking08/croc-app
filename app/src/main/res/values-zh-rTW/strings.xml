@@ -512,4 +512,12 @@
     <string name="receive_input_code_dialog_title">輸入密碼短語</string>
     <string name="receive_input_code_dialog_desc">請輸入傳送端的密碼短語以開始接收。</string>
     <string name="receive_input_code_save_default">儲存為預設密碼短語</string>
+    <string name="send_regenerate_short">換一組</string>
+    <string name="send_qr_short">QR 碼</string>
+    <string name="quick_saved_codes">已儲存代碼</string>
+    <string name="quick_saved_slide_hint">滑動或點擊立即接收</string>
+    <string name="send_delivery_direct_hint">點對點即時直傳</string>
+    <string name="send_delivery_store_hint">加密雲端暫存提取</string>
+    <string name="guide_sec_quick_saved_title">已儲存代碼捷徑</string>
+    <string name="guide_sec_quick_saved_desc">在快捷頁面長按「接收」按鈕並滑動至已儲存的密碼短語，即可放開立即接收。</string>
 </resources>

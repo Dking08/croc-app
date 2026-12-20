@@ -1,6 +1,7 @@
 package com.dking.crocapp.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -122,9 +123,10 @@ fun TransferProgressCard(
                 targetState = state,
                 contentKey = { it::class },
                 transitionSpec = {
-                    (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                    ((fadeIn(tween(240, easing = FastOutSlowInEasing)) +
                         expandVertically(tween(260, easing = FastOutSlowInEasing))) togetherWith
-                        (fadeOut(tween(150)) + shrinkVertically(tween(180)))
+                        (fadeOut(tween(150)) + shrinkVertically(tween(180))))
+                        .using(SizeTransform(clip = false))
                 },
                 label = "transferCardBody"
             ) { currentState ->
@@ -353,7 +355,7 @@ fun TransferProgressCard(
                                 CompletedCheckBadge(
                                     accentColor = accentColor,
                                     accentContainer = accentContainer,
-                                    badgeSize = 42.dp
+                                    badgeSize = 52.dp
                                 )
                                 Column(
                                     modifier = Modifier.weight(1f),

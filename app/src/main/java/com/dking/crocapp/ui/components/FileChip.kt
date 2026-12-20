@@ -3,7 +3,6 @@ package com.dking.crocapp.ui.components
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Icon
@@ -34,7 +33,7 @@ fun FileChip(
         modifier = modifier,
         leadingIcon = {
             Icon(
-                imageVector = Icons.Rounded.InsertDriveFile,
+                imageVector = iconForFileName(fileName),
                 contentDescription = null,
                 modifier = Modifier.size(AssistChipDefaults.IconSize)
             )

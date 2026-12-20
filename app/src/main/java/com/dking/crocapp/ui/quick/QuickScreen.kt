@@ -1,9 +1,13 @@
 package com.dking.crocapp.ui.quick
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -21,11 +25,16 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,28 +55,37 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import com.dking.crocapp.ui.util.rememberHasCamera
 import com.dking.crocapp.ui.util.rememberIsTvDevice
 import com.dking.crocapp.ui.util.safeLaunchPicker
 import com.dking.crocapp.ui.util.tvFocusOutline
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.InsertDriveFile
-import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
@@ -76,6 +94,9 @@ import com.dking.crocapp.croc.CrocEngine
 import com.dking.crocapp.ui.components.CompletedCheckBadge
 import com.dking.crocapp.ui.components.EngineBadge
 import com.dking.crocapp.ui.components.ReceiveCodeInputDialog
+import com.dking.crocapp.ui.components.iconForFileName
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -354,9 +375,6 @@ fun QuickScreen(
                         onSendTap = onSendClick,
                         onClipboardSendTap = onClipboardSendClick,
                         onReceiveTap = onReceiveClick,
-                        onReceiveWithCode = { code ->
-                            viewModel.startReceiveWithCode(code)
-                        },
                         onQrReceiveTap = onQrReceiveClick,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -409,17 +427,57 @@ fun QuickScreen(
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
+                    var showSavedCodesDock by remember { mutableStateOf(false) }
+                    var hoveredSavedCode by remember { mutableStateOf<String?>(null) }
+                    val savedCodeBounds = remember { mutableStateMapOf<String, Rect>() }
+
+                    BackHandler(enabled = showSavedCodesDock) {
+                        showSavedCodesDock = false
+                        hoveredSavedCode = null
+                    }
+
                     Box(modifier = Modifier.fillMaxSize()) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState())
                                 .padding(horizontal = 24.dp, vertical = 4.dp)
-                                .padding(bottom = 274.dp),
+                                .padding(bottom = 264.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             QuickBrandHeader(isTv = isTv)
                         }
+
+                        if (showSavedCodesDock) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        showSavedCodesDock = false
+                                        hoveredSavedCode = null
+                                    }
+                            )
+                        }
+
+                        QuickSavedCodesDock(
+                            visible = showSavedCodesDock && uiState.savedCodePhrases.isNotEmpty(),
+                            savedCodes = uiState.savedCodePhrases,
+                            hoveredCode = hoveredSavedCode,
+                            onItemPositioned = { code, bounds -> savedCodeBounds[code] = bounds },
+                            onSelectCode = { code ->
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                showSavedCodesDock = false
+                                hoveredSavedCode = null
+                                viewModel.startReceiveWithCode(code)
+                            },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 20.dp)
+                                .padding(bottom = 264.dp)
+                        )
 
                         Box(
                             modifier = Modifier
@@ -436,8 +494,28 @@ fun QuickScreen(
                                 onSendTap = onSendClick,
                                 onClipboardSendTap = onClipboardSendClick,
                                 onReceiveTap = onReceiveClick,
-                                onReceiveWithCode = { code ->
-                                    viewModel.startReceiveWithCode(code)
+                                onOpenSavedCodesDock = {
+                                    hoveredSavedCode = null
+                                    showSavedCodesDock = true
+                                },
+                                onSlideUpdate = { rootPos ->
+                                    val hit = savedCodeBounds.entries.firstOrNull { it.value.contains(rootPos) }?.key
+                                    if (hit != hoveredSavedCode) {
+                                        hoveredSavedCode = hit
+                                        if (hit != null) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                    }
+                                },
+                                onSlideRelease = { rootPos ->
+                                    val hit = savedCodeBounds.entries.firstOrNull { it.value.contains(rootPos) }?.key
+                                        ?: hoveredSavedCode
+                                    hoveredSavedCode = null
+                                    if (hit != null) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        showSavedCodesDock = false
+                                        viewModel.startReceiveWithCode(hit)
+                                    }
                                 },
                                 onQrReceiveTap = onQrReceiveClick,
                                 modifier = Modifier.fillMaxWidth()
@@ -650,10 +728,11 @@ private fun TransferStatusSection(
             AnimatedContent(
                 targetState = stageKey,
                 transitionSpec = {
-                    (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                    ((fadeIn(tween(240, easing = FastOutSlowInEasing)) +
                         scaleIn(initialScale = 0.97f, animationSpec = tween(260))) togetherWith
                         (fadeOut(tween(160, easing = FastOutSlowInEasing)) +
-                            scaleOut(targetScale = 0.98f, animationSpec = tween(160)))
+                            scaleOut(targetScale = 0.98f, animationSpec = tween(160))))
+                        .using(SizeTransform(clip = false))
                 },
                 label = "transferStage",
                 modifier = Modifier
@@ -1106,7 +1185,7 @@ private fun QuickCompletedBanner(
         CompletedCheckBadge(
             accentColor = accentColor,
             accentContainer = accentContainer,
-            badgeSize = 44.dp
+            badgeSize = 52.dp
         )
         Column(
             modifier = Modifier.weight(1f),
@@ -1231,7 +1310,7 @@ private fun QuickManifestList(
                     val itemIcon = if (isClipboard) {
                         Icons.Rounded.ContentCopy
                     } else {
-                        iconForShareName(item.title)
+                        iconForFileName(item.title)
                     }
                     Row(
                         modifier = Modifier
@@ -1298,16 +1377,6 @@ private fun QuickManifestList(
     }
 }
 
-private fun iconForShareName(name: String): ImageVector {
-    return when (name.substringAfterLast('.', "").lowercase()) {
-        "jpg", "jpeg", "png", "gif", "webp", "heic", "bmp" -> Icons.Rounded.Image
-        "mp4", "mkv", "avi", "mov", "webm", "m4v" -> Icons.Rounded.Movie
-        "mp3", "wav", "flac", "aac", "ogg", "m4a" -> Icons.Rounded.AudioFile
-        "txt", "md", "pdf", "doc", "docx", "csv", "json" -> Icons.Rounded.Description
-        else -> Icons.Rounded.InsertDriveFile
-    }
-}
-
 @Composable
 private fun QuickReceivedFilesCard(receivedFiles: List<ReceivedFile>) {
     val context = LocalContext.current
@@ -1371,7 +1440,7 @@ private fun QuickReceivedFilesCard(receivedFiles: List<ReceivedFile>) {
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            Icons.Rounded.InsertDriveFile,
+                            iconForFileName(file.name),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                             tint = MaterialTheme.colorScheme.onTertiaryContainer
@@ -1403,7 +1472,7 @@ private fun QuickReceivedFilesCard(receivedFiles: List<ReceivedFile>) {
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                Icons.Rounded.OpenInNew,
+                                Icons.AutoMirrored.Rounded.OpenInNew,
                                 contentDescription = stringResource(R.string.action_open_file),
                                 modifier = Modifier.size(16.dp),
                                 tint = MaterialTheme.colorScheme.onSurface
@@ -1496,7 +1565,7 @@ private fun QuickReceivedTextCard(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Icon(
-                                    Icons.Rounded.OpenInNew,
+                                    Icons.AutoMirrored.Rounded.OpenInNew,
                                     contentDescription = null,
                                     modifier = Modifier.size(15.dp),
                                     tint = MaterialTheme.colorScheme.onTertiaryContainer
@@ -1720,6 +1789,158 @@ private class ArcHugPillShape(private val halfSweepDeg: Float = 15f) : Shape {
 }
 
 @Composable
+private fun QuickSavedCodesDock(
+    visible: Boolean,
+    savedCodes: List<String>,
+    hoveredCode: String?,
+    onItemPositioned: (String, Rect) -> Unit,
+    onSelectCode: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = scaleIn(
+            initialScale = 0.88f,
+            transformOrigin = TransformOrigin(0.75f, 1f),
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)
+        ) + fadeIn(tween(180)),
+        exit = scaleOut(
+            targetScale = 0.92f,
+            transformOrigin = TransformOrigin(0.75f, 1f),
+            animationSpec = tween(140)
+        ) + fadeOut(tween(130)),
+        modifier = modifier
+    ) {
+        Surface(
+            modifier = Modifier.widthIn(max = 340.dp).fillMaxWidth(),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            shadowElevation = 12.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.tertiaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.quick_saved_codes),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.quick_saved_slide_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    savedCodes.take(6).forEach { code ->
+                        val isHovered = hoveredCode == code
+                        val bgColor by animateColorAsState(
+                            targetValue = if (isHovered) {
+                                MaterialTheme.colorScheme.tertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            },
+                            animationSpec = tween(140),
+                            label = "savedDockBg"
+                        )
+                        val contentColor by animateColorAsState(
+                            targetValue = if (isHovered) {
+                                MaterialTheme.colorScheme.onTertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            animationSpec = tween(140),
+                            label = "savedDockFg"
+                        )
+                        val itemScale by animateFloatAsState(
+                            targetValue = if (isHovered) 1.02f else 1f,
+                            animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+                            label = "savedDockScale"
+                        )
+                        Surface(
+                            onClick = { onSelectCode(code) },
+                            shape = MaterialTheme.shapes.medium,
+                            color = bgColor,
+                            contentColor = contentColor,
+                            border = if (isHovered) {
+                                BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f))
+                            } else null,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .scale(itemScale)
+                                .onGloballyPositioned { coords ->
+                                    onItemPositioned(code, coords.boundsInRoot())
+                                }
+                                .tvFocusOutline(shape = MaterialTheme.shapes.medium, focusedScale = 1.02f)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Lock,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = if (isHovered) contentColor else MaterialTheme.colorScheme.tertiary
+                                )
+                                Text(
+                                    text = code,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                                    fontWeight = if (isHovered) FontWeight.Bold else FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = if (isHovered) contentColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun QuickActionButtons(
     enabled: Boolean,
     savedCodes: List<String>,
@@ -1728,18 +1949,19 @@ private fun QuickActionButtons(
     onSendTap: () -> Unit,
     onClipboardSendTap: () -> Unit,
     onReceiveTap: () -> Unit,
-    onReceiveWithCode: (String) -> Unit,
+    onOpenSavedCodesDock: () -> Unit = {},
+    onSlideUpdate: (Offset) -> Unit = {},
+    onSlideRelease: (Offset) -> Unit = {},
     onQrReceiveTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var showSavedCodesMenu by remember { mutableStateOf(false) }
     val isTv = rememberIsTvDevice()
-    val mainSize = if (isTv) 132.dp else 148.dp
-    val mainIconSize = if (isTv) 32.dp else 36.dp
+    val mainSize = if (isTv) 132.dp else 144.dp
+    val mainIconSize = if (isTv) 32.dp else 34.dp
     val gapBetweenMains = if (isTv) 24.dp else 18.dp
-    // Symmetric mirror placement along the upper-left / upper-right arcs
-    val orbitAngleDeg = if (isTv) 62f else 68f
-    val pillTiltDeg = if (isTv) 20f else 16f
+    // Exact mathematical tangent symmetry: pillTiltDeg = 90 - orbitAngleDeg
+    val orbitAngleDeg = if (isTv) 62f else 72f
+    val pillTiltDeg = if (isTv) 20f else 18f
 
     CurvedActionCluster(
         modifier = modifier,
@@ -1767,57 +1989,29 @@ private fun QuickActionButtons(
             }
         )
 
-        // Slot 1: Receive (right hero circle — long-press opens saved codes)
-        Box {
-            QuickCircleButtonWithLongPress(
-                icon = Icons.Rounded.Download,
-                label = stringResource(R.string.quick_receive_label),
-                size = mainSize,
-                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                enabled = enabled,
-                onClick = onReceiveTap,
-                onLongPress = {
-                    if (savedCodes.isNotEmpty()) {
-                        showSavedCodesMenu = true
-                    } else {
-                        onReceiveTap()
-                    }
-                },
-                elevation = 2.dp,
-                iconSize = mainIconSize
-            )
-
-            DropdownMenu(
-                expanded = showSavedCodesMenu,
-                onDismissRequest = { showSavedCodesMenu = false }
-            ) {
-                savedCodes.take(10).forEach { code ->
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = code,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        onClick = {
-                            showSavedCodesMenu = false
-                            onReceiveWithCode(code)
-                        },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Rounded.Download,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        modifier = Modifier.tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.01f)
-                    )
+        // Slot 1: Receive (right hero circle — exact visual twin; hold & slide to saved code)
+        QuickCircleButtonWithLongPress(
+            icon = Icons.Rounded.Download,
+            label = stringResource(R.string.quick_receive_label),
+            size = mainSize,
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            enabled = enabled,
+            hasSavedCodes = savedCodes.isNotEmpty(),
+            isTv = isTv,
+            onClick = onReceiveTap,
+            onLongPressStart = {
+                if (savedCodes.isNotEmpty()) {
+                    onOpenSavedCodesDock()
+                } else {
+                    onReceiveTap()
                 }
-            }
-        }
+            },
+            onSlideMove = onSlideUpdate,
+            onSlideRelease = onSlideRelease,
+            elevation = 2.dp,
+            iconSize = mainIconSize
+        )
 
         // Slot 2: Clipboard (smooth curved arc pill hugging Send)
         QuickCurvedPill(
@@ -2076,13 +2270,20 @@ private fun QuickCircleButtonWithLongPress(
     containerColor: Color,
     contentColor: Color,
     enabled: Boolean,
+    hasSavedCodes: Boolean,
+    isTv: Boolean,
     onClick: () -> Unit,
-    onLongPress: () -> Unit,
+    onLongPressStart: () -> Unit,
+    onSlideMove: (Offset) -> Unit,
+    onSlideRelease: (Offset) -> Unit,
     elevation: Dp = 2.dp,
     iconSize: Dp = 32.dp
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    var buttonRootOrigin by remember { mutableStateOf(Offset.Zero) }
 
     val scale by animateFloatAsState(
         targetValue = if (isPressed) 0.93f else 1f,
@@ -2099,6 +2300,91 @@ private fun QuickCircleButtonWithLongPress(
         label = "elevation"
     )
 
+    val interactionModifier = if (isTv) {
+        Modifier.combinedClickable(
+            enabled = enabled,
+            onClick = onClick,
+            onLongClick = onLongPressStart,
+            interactionSource = interactionSource,
+            indication = LocalIndication.current
+        )
+    } else {
+        Modifier
+            .semantics {
+                role = Role.Button
+                this.onClick {
+                    if (enabled) {
+                        onClick()
+                        true
+                    } else false
+                }
+            }
+            .indication(interactionSource, LocalIndication.current)
+            .pointerInput(enabled, hasSavedCodes) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val pressInteraction = PressInteraction.Press(down.position)
+                    scope.launch { interactionSource.emit(pressInteraction) }
+
+                    val longPressTimeout = viewConfiguration.longPressTimeoutMillis.coerceAtMost(380L)
+                    var longPressTriggered = false
+                    var tapCancelled = false
+
+                    try {
+                        val releasedBeforeHold = withTimeoutOrNull(longPressTimeout) {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null || !change.pressed) {
+                                    return@withTimeoutOrNull change
+                                }
+                                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop * 1.5f) {
+                                    tapCancelled = true
+                                    return@withTimeoutOrNull null
+                                }
+                            }
+                        }
+
+                        if (tapCancelled) {
+                            scope.launch { interactionSource.emit(PressInteraction.Cancel(pressInteraction)) }
+                            return@awaitEachGesture
+                        }
+
+                        if (releasedBeforeHold != null) {
+                            scope.launch { interactionSource.emit(PressInteraction.Release(pressInteraction)) }
+                            onClick()
+                            return@awaitEachGesture
+                        }
+
+                        longPressTriggered = true
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        scope.launch { interactionSource.emit(PressInteraction.Release(pressInteraction)) }
+                        onLongPressStart()
+
+                        if (!hasSavedCodes) return@awaitEachGesture
+
+                        // Track continuous slide across Saved Codes dock without lifting finger
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            val rootPos = buttonRootOrigin + change.position
+                            onSlideMove(rootPos)
+                            change.consume()
+                            if (!change.pressed) {
+                                onSlideRelease(rootPos)
+                                break
+                            }
+                        }
+                    } finally {
+                        if (!longPressTriggered) {
+                            scope.launch { interactionSource.emit(PressInteraction.Cancel(pressInteraction)) }
+                        }
+                    }
+                }
+            }
+    }
+
     Surface(
         shape = CircleShape,
         color = if (enabled) containerColor else containerColor.copy(alpha = 0.4f),
@@ -2108,14 +2394,11 @@ private fun QuickCircleButtonWithLongPress(
         modifier = Modifier
             .size(size)
             .scale(scale)
+            .onGloballyPositioned { coords ->
+                buttonRootOrigin = coords.positionInRoot()
+            }
             .tvFocusOutline(shape = CircleShape, focusedScale = 1.07f)
-            .combinedClickable(
-                enabled = enabled,
-                onClick = onClick,
-                onLongClick = onLongPress,
-                interactionSource = interactionSource,
-                indication = null
-            )
+            .then(interactionModifier)
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),

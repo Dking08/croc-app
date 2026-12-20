@@ -54,6 +54,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
@@ -62,23 +63,17 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AttachFile
-import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -167,6 +162,7 @@ import com.dking.crocapp.ui.components.TransferProgressCard
 import com.dking.crocapp.ui.components.TvEditableFieldRow
 import com.dking.crocapp.ui.components.formatBytes
 import com.dking.crocapp.ui.components.generateQrCodeBitmap
+import com.dking.crocapp.ui.components.iconForFileName
 import com.dking.crocapp.ui.components.progressBorder
 import com.dking.crocapp.ui.util.hasRealDocumentPicker
 import com.dking.crocapp.ui.util.preventParentPagerSwipe
@@ -398,67 +394,75 @@ fun SendScreen(
                 exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(150))
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // Compact Direct / Store selector anchored at top (out of bottom thumb zone)
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    // Subtle inline delivery selector at top (clean, minimal, out of thumb zone)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        Text(
+                            text = if (uiState.isStoreMode) stringResource(R.string.send_delivery_store_hint)
+                            else stringResource(R.string.send_delivery_direct_hint),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
                         ) {
-                            val deliveryOptions = listOf(
-                                Triple(DeliveryMode.DIRECT, stringResource(R.string.delivery_mode_direct), Icons.AutoMirrored.Rounded.Send),
-                                Triple(DeliveryMode.STORE, stringResource(R.string.delivery_mode_store), Icons.Rounded.CloudUpload)
-                            )
-                            deliveryOptions.forEach { (mode, label, icon) ->
-                                val selected = uiState.deliveryMode == mode
-                                val pillBg by animateColorAsState(
-                                    targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-                                    animationSpec = tween(200),
-                                    label = "deliveryModeBg"
-                                )
-                                val pillFg by animateColorAsState(
-                                    targetValue = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    animationSpec = tween(200),
-                                    label = "deliveryModeFg"
-                                )
-                                Surface(
-                                    onClick = {
-                                        if (!isTransferActive) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            viewModel.setDeliveryMode(mode)
-                                        }
-                                    },
-                                    enabled = !isTransferActive,
-                                    shape = CircleShape,
-                                    color = pillBg,
-                                    contentColor = pillFg,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(38.dp)
-                                        .tvFocusOutline(shape = CircleShape, focusedScale = 1.03f)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxSize(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                            Row(
+                                modifier = Modifier.padding(2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                listOf(
+                                    DeliveryMode.DIRECT to stringResource(R.string.delivery_mode_direct),
+                                    DeliveryMode.STORE to stringResource(R.string.delivery_mode_store)
+                                ).forEach { (mode, label) ->
+                                    val selected = uiState.deliveryMode == mode
+                                    val pillBg by animateColorAsState(
+                                        targetValue = if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent,
+                                        animationSpec = tween(180),
+                                        label = "deliveryModeBg"
+                                    )
+                                    val pillFg by animateColorAsState(
+                                        targetValue = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        animationSpec = tween(180),
+                                        label = "deliveryModeFg"
+                                    )
+                                    Surface(
+                                        onClick = {
+                                            if (!isTransferActive) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                viewModel.setDeliveryMode(mode)
+                                            }
+                                        },
+                                        enabled = !isTransferActive,
+                                        shape = CircleShape,
+                                        color = pillBg,
+                                        contentColor = pillFg,
+                                        modifier = Modifier
+                                            .height(30.dp)
+                                            .tvFocusOutline(shape = CircleShape, focusedScale = 1.04f)
                                     ) {
-                                        Icon(
-                                            imageVector = icon,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        Box(
+                                            modifier = Modifier.padding(horizontal = 12.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1370,13 +1374,7 @@ private fun CompactFileRow(
     fileSize: Long,
     onRemove: (() -> Unit)? = null
 ) {
-    val fileIcon = when (fileName.substringAfterLast('.', "").lowercase()) {
-        "jpg", "jpeg", "png", "gif", "webp", "heic", "bmp" -> Icons.Rounded.Image
-        "mp4", "mkv", "avi", "mov", "webm", "m4v" -> Icons.Rounded.Movie
-        "mp3", "wav", "flac", "aac", "ogg", "m4a" -> Icons.Rounded.AudioFile
-        "txt", "md", "pdf", "doc", "docx", "csv", "json" -> Icons.Rounded.Description
-        else -> Icons.Rounded.InsertDriveFile
-    }
+    val fileIcon = iconForFileName(fileName)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -2162,7 +2160,7 @@ private fun StoreCompletedCard(
                                     modifier = Modifier.size(32.dp)
                                 ) {
                                     Icon(
-                                        Icons.Rounded.OpenInNew,
+                                        Icons.AutoMirrored.Rounded.OpenInNew,
                                         contentDescription = stringResource(R.string.quick_open_url),
                                         modifier = Modifier.size(18.dp),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant

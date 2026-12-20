@@ -512,4 +512,12 @@
     <string name="receive_input_code_dialog_title">Introduce el código secreto</string>
     <string name="receive_input_code_dialog_desc">Introduce la frase de código secreto del remitente para comenzar a recibir.</string>
     <string name="receive_input_code_save_default">Guardar como frase de código predeterminada</string>
+    <string name="send_regenerate_short">Nuevo</string>
+    <string name="send_qr_short">QR</string>
+    <string name="quick_saved_codes">Códigos guardados</string>
+    <string name="quick_saved_slide_hint">Desliza o toca para recibir</string>
+    <string name="send_delivery_direct_hint">Transferencia directa en vivo</string>
+    <string name="send_delivery_store_hint">Recogida cifrada en la nube</string>
+    <string name="guide_sec_quick_saved_title">Acceso rápido a códigos guardados</string>
+    <string name="guide_sec_quick_saved_desc">Mantén pulsado el botón Recibir en Rápido y desliza hacia uno de tus códigos guardados para comenzar de inmediato.</string>
 </resources>

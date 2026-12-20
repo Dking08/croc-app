@@ -45,11 +45,9 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PermMedia
 import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -665,15 +663,6 @@ private fun iconForRootKind(kind: RootKind): ImageVector {
         RootKind.MUSIC -> Icons.Rounded.AudioFile
         RootKind.EXTERNAL_USB -> Icons.Rounded.Storage
         RootKind.MEDIA_LIBRARY -> Icons.Rounded.PermMedia
-    }
-}
-
-private fun iconForFileName(name: String): ImageVector {
-    return when (name.substringAfterLast('.', "").lowercase()) {
-        "mp4", "mkv", "avi", "mov", "webm", "m4v" -> Icons.Rounded.VideoFile
-        "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic" -> Icons.Rounded.Image
-        "mp3", "wav", "flac", "aac", "ogg", "m4a" -> Icons.Rounded.AudioFile
-        else -> Icons.Rounded.InsertDriveFile
     }
 }
 

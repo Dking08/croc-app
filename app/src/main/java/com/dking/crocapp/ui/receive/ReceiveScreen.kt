@@ -47,7 +47,6 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -112,6 +111,7 @@ import com.dking.crocapp.ui.components.EngineBadge
 import com.dking.crocapp.ui.components.TransferProgressCard
 import com.dking.crocapp.ui.components.TvEditableFieldRow
 import com.dking.crocapp.ui.components.formatBytes
+import com.dking.crocapp.ui.components.iconForFileName
 import com.dking.crocapp.ui.components.progressBorder
 import com.dking.crocapp.ui.util.hasRealDocumentPicker
 import com.dking.crocapp.ui.util.preventParentPagerSwipe
@@ -865,7 +865,7 @@ private fun ReceivedFileRow(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                Icons.Rounded.InsertDriveFile,
+                imageVector = iconForFileName(file.name),
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
                 tint = MaterialTheme.colorScheme.onTertiaryContainer
