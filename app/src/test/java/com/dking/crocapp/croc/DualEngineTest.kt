@@ -9,7 +9,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.MessageDigest
-import java.math.BigInteger
 
 class DualEngineTest {
     @Test
@@ -25,26 +24,19 @@ class DualEngineTest {
     }
 
     @Test
-    fun defaultReceiverUsesRelayDiscoveryAndLegacyReceiverKeepsItsRelay() {
+    fun defaultSendAndReceiveUseRelayDiscoveryAndLegacyKeepsItsRelay() {
         assertEquals(emptyList<String>(), CrocProcess.relayFlags("", "", CrocEngine.CURRENT))
         assertEquals(
             listOf("--relay", "croc.schollz.com:9009"),
             CrocProcess.relayFlags("", "", CrocEngine.LEGACY)
         )
-    }
-
-    @Test
-    fun defaultSendUsesTheSameFourRelayMappingAsCroc1153() {
-        val code = "8975-coffee-hawk-river"
-        val hash = MessageDigest.getInstance("SHA-256").digest(code.toByteArray(Charsets.UTF_8))
-        val olderRelay = BigInteger(1, hash).mod(BigInteger.valueOf(4)).toInt() + 1
-        assertEquals(
-            listOf("--relay", "$olderRelay.getcroc.com:9009"),
-            CrocProcess.relayFlags("", "", CrocEngine.CURRENT, code)
-        )
         assertEquals(
             listOf("--relay6", "[2001:db8::1]:9009"),
-            CrocProcess.relayFlags("", "[2001:db8::1]:9009", CrocEngine.CURRENT, code)
+            CrocProcess.relayFlags("", "[2001:db8::1]:9009", CrocEngine.CURRENT)
+        )
+        assertEquals(
+            listOf("--relay", "custom.relay:9009"),
+            CrocProcess.relayFlags("custom.relay:9009", "", CrocEngine.CURRENT)
         )
     }
 

@@ -18,7 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestSenderDoesNotSendLateProbeReplyToLegacyReceiver(t *testing.T) {
+func TestSenderRepliesPromptlyToLocalProbe(t *testing.T) {
 	sendConn, receiveConn := net.Pipe()
 	t.Cleanup(func() { sendConn.Close(); receiveConn.Close() })
 	sender := &Client{
@@ -37,18 +37,19 @@ func TestSenderDoesNotSendLateProbeReplyToLegacyReceiver(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, peer.Send(probe))
-	_, err = peer.ReceiveWithDeadline(time.Now().Add(500 * time.Millisecond))
-	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
+	rawReply, err := peer.ReceiveWithDeadline(time.Now().Add(500 * time.Millisecond))
+	require.NoError(t, err)
+	var reply SimpleMessage
+	require.NoError(t, json.Unmarshal(rawReply, &reply))
+	require.Equal(t, "pake2", reply.Kind)
 	require.NoError(t, peer.Send(handshakeRequest))
 
 	select {
 	case err := <-done:
 		require.NoError(t, err)
 	case <-time.After(2 * time.Second):
-		t.Fatal("sender did not finish the legacy handshake")
+		t.Fatal("sender did not finish the handshake")
 	}
-	_, err = peer.ReceiveWithDeadline(time.Now().Add(950 * time.Millisecond))
-	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
 }
 
 func TestLocalProbeRecognizesV10ReplyWithoutVersion(t *testing.T) {

@@ -21,7 +21,6 @@ import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.URI
-import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 
@@ -48,20 +47,13 @@ class CrocProcess(
         internal fun relayFlags(
             relayAddress: String,
             relay6Address: String,
-            engine: CrocEngine,
-            publicSendCode: String? = null
+            engine: CrocEngine
         ): List<String> = buildList {
             val relay6 = relay6Address.trim()
             val relay = relayAddress.trim().ifEmpty {
                 when {
                     relay6.isNotEmpty() -> ""
                     engine == CrocEngine.LEGACY -> UserPreferencesRepository.LEGACY_DEFAULT_RELAY
-                    publicSendCode != null -> {
-                        // Match the frozen four-relay code mapping used by croc 11.5.3.
-                        val digest = MessageDigest.getInstance("SHA-256").digest(publicSendCode.toByteArray(Charsets.UTF_8))
-                        val index = digest.last().toInt() and 3
-                        "${index + 1}.getcroc.com:9009"
-                    }
                     else -> ""
                 }
             }
@@ -259,13 +251,11 @@ class CrocProcess(
      */
     private fun buildGlobalFlags(
         prefs: UserPreferencesRepository.CrocPreferences,
-        engine: CrocEngine,
-        sendCode: String
+        engine: CrocEngine
     ): List<String> {
         return buildList {
             if (prefs.useInternalDns) add("--internal-dns")
-            val publicSendCode = sendCode.takeUnless { prefs.forceLocal || prefs.senderIp.isNotBlank() }
-            addAll(relayFlags(prefs, engine, publicSendCode))
+            addAll(relayFlags(prefs, engine))
             if (prefs.relayPassword.isNotBlank()) {
                 add("--pass"); add(prefs.relayPassword)
             }
@@ -288,10 +278,9 @@ class CrocProcess(
 
     private fun relayFlags(
         prefs: UserPreferencesRepository.CrocPreferences,
-        engine: CrocEngine,
-        publicSendCode: String? = null
+        engine: CrocEngine
     ): List<String> {
-        val flags = relayFlags(prefs.relayAddress, prefs.relay6Address, engine, publicSendCode)
+        val flags = relayFlags(prefs.relayAddress, prefs.relay6Address, engine)
         // croc v10 still relies on Android to resolve its relay when running without a proxy.
         if (engine == CrocEngine.LEGACY && !hasProxy(prefs) && flags.firstOrNull() == "--relay") {
             return flags.toMutableList().apply { this[1] = resolveRelayAddress(this[1]) }
@@ -383,7 +372,7 @@ class CrocProcess(
 
                 val command = mutableListOf(binaryPath, "--yes").apply {
                     requireVerificationIfEnabled(prefs, engine)
-                    addAll(buildGlobalFlags(prefs, engine, sendCode))
+                    addAll(buildGlobalFlags(prefs, engine))
                     add("--ignore-stdin")
                     add("send")
                     addProxyFlags(prefs)
@@ -439,7 +428,7 @@ class CrocProcess(
 
                 val command = mutableListOf(binaryPath, "--yes").apply {
                     requireVerificationIfEnabled(prefs, engine)
-                    addAll(buildGlobalFlags(prefs, engine, sendCode))
+                    addAll(buildGlobalFlags(prefs, engine))
                     add("--ignore-stdin")
                     add("send")
                     addProxyFlags(prefs)
