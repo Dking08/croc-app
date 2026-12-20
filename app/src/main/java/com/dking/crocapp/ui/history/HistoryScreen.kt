@@ -1,6 +1,7 @@
 package com.dking.crocapp.ui.history
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -265,6 +266,7 @@ fun HistoryScreen(
                             onCodeSelected = onCodeSelected,
                             onCopyCode = {
                                 clipboardManager.setText(AnnotatedString(transfer.code))
+                                Toast.makeText(context, R.string.qr_code_copied, Toast.LENGTH_SHORT).show()
                             },
                             onToggleFavorite = { viewModel.toggleFavorite(transfer) },
                             onDelete = { viewModel.deleteTransfer(transfer) },

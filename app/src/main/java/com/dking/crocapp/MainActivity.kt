@@ -15,10 +15,12 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -27,6 +29,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -279,12 +282,22 @@ fun CrocApp(
     }
 
     val navigateToTopLevel: (String) -> Unit = { route ->
-        navController.navigate(route) {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
+        if (currentRoute != route) {
+            navController.navigate(route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
             }
-            launchSingleTop = true
-            restoreState = true
+        }
+    }
+
+    val navigateToSecondary: (String) -> Unit = { route ->
+        if (currentRoute != route) {
+            navController.navigate(route) {
+                launchSingleTop = true
+            }
         }
     }
 
@@ -318,29 +331,31 @@ fun CrocApp(
                         val toIndex = tabRoutes.indexOf(targetState.destination.route)
                         when {
                             fromIndex >= 0 && toIndex >= 0 -> {
+                                // M3 Fade-Through + gentle directional parallax between main tabs
                                 val direction = if (toIndex > fromIndex) 1 else -1
                                 slideInHorizontally(
-                                    initialOffsetX = { direction * it / 5 },
-                                    animationSpec = spring(
-                                        dampingRatio = 0.88f,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    )
+                                    initialOffsetX = { direction * it / 8 },
+                                    animationSpec = tween(280, easing = FastOutSlowInEasing)
+                                ) + scaleIn(
+                                    initialScale = 0.98f,
+                                    animationSpec = tween(280, easing = FastOutSlowInEasing)
                                 ) + fadeIn(
-                                    animationSpec = tween(240, easing = FastOutSlowInEasing)
+                                    animationSpec = tween(240, delayMillis = 40, easing = FastOutSlowInEasing)
                                 )
                             }
                             else -> {
+                                // Depth-layered elevation reveal when opening Settings / History / Guide / Scanner
                                 slideInHorizontally(
-                                    initialOffsetX = { it / 6 },
+                                    initialOffsetX = { it / 10 },
                                     animationSpec = spring(
-                                        dampingRatio = 0.88f,
+                                        dampingRatio = 0.9f,
                                         stiffness = Spring.StiffnessMediumLow
                                     )
                                 ) + scaleIn(
-                                    initialScale = 0.96f,
+                                    initialScale = 0.95f,
                                     animationSpec = tween(260, easing = FastOutSlowInEasing)
                                 ) + fadeIn(
-                                    animationSpec = tween(240, easing = FastOutSlowInEasing)
+                                    animationSpec = tween(220, easing = FastOutSlowInEasing)
                                 )
                             }
                         }
@@ -356,25 +371,19 @@ fun CrocApp(
                             fromIndex >= 0 && toIndex >= 0 -> {
                                 val direction = if (toIndex > fromIndex) -1 else 1
                                 slideOutHorizontally(
-                                    targetOffsetX = { direction * it / 5 },
-                                    animationSpec = spring(
-                                        dampingRatio = 0.88f,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    )
+                                    targetOffsetX = { direction * it / 10 },
+                                    animationSpec = tween(220, easing = FastOutSlowInEasing)
+                                ) + scaleOut(
+                                    targetScale = 0.98f,
+                                    animationSpec = tween(220, easing = FastOutSlowInEasing)
                                 ) + fadeOut(
-                                    animationSpec = tween(180, easing = FastOutSlowInEasing)
+                                    animationSpec = tween(160, easing = FastOutSlowInEasing)
                                 )
                             }
                             else -> {
-                                slideOutHorizontally(
-                                    targetOffsetX = { -it / 8 },
-                                    animationSpec = spring(
-                                        dampingRatio = 0.88f,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    )
-                                ) + scaleOut(
-                                    targetScale = 0.97f,
-                                    animationSpec = tween(220, easing = FastOutSlowInEasing)
+                                scaleOut(
+                                    targetScale = 0.94f,
+                                    animationSpec = tween(240, easing = FastOutSlowInEasing)
                                 ) + fadeOut(
                                     animationSpec = tween(180, easing = FastOutSlowInEasing)
                                 )
@@ -386,17 +395,11 @@ fun CrocApp(
                     if (isTv) {
                         fadeIn(animationSpec = tween(140))
                     } else {
-                        slideInHorizontally(
-                            initialOffsetX = { -it / 8 },
-                            animationSpec = spring(
-                                dampingRatio = 0.88f,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        ) + scaleIn(
-                            initialScale = 0.97f,
-                            animationSpec = tween(240, easing = FastOutSlowInEasing)
+                        scaleIn(
+                            initialScale = 0.94f,
+                            animationSpec = tween(260, easing = FastOutSlowInEasing)
                         ) + fadeIn(
-                            animationSpec = tween(220, easing = FastOutSlowInEasing)
+                            animationSpec = tween(220, delayMillis = 30, easing = FastOutSlowInEasing)
                         )
                     }
                 },
@@ -405,16 +408,13 @@ fun CrocApp(
                         fadeOut(animationSpec = tween(120))
                     } else {
                         slideOutHorizontally(
-                            targetOffsetX = { it / 6 },
-                            animationSpec = spring(
-                                dampingRatio = 0.88f,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
+                            targetOffsetX = { it / 10 },
+                            animationSpec = tween(220, easing = FastOutSlowInEasing)
                         ) + scaleOut(
-                            targetScale = 0.96f,
+                            targetScale = 0.95f,
                             animationSpec = tween(220, easing = FastOutSlowInEasing)
                         ) + fadeOut(
-                            animationSpec = tween(180, easing = FastOutSlowInEasing)
+                            animationSpec = tween(170, easing = FastOutSlowInEasing)
                         )
                     }
                 }
@@ -423,14 +423,13 @@ fun CrocApp(
                     QuickScreen(
                         viewModel = quickViewModel,
                         onOpenScanner = { onCodeScanned ->
-                            // Store callback and navigate to scanner
-                            navController.navigate("scanner_quick")
+                            navigateToSecondary("scanner_quick")
                         },
                         onNavigateToSettings = {
-                            navController.navigate(CrocDestination.Settings.route)
+                            navigateToSecondary(CrocDestination.Settings.route)
                         },
                         onNavigateToGuide = {
-                            navController.navigate(CrocDestination.Guide.route)
+                            navigateToSecondary(CrocDestination.Guide.route)
                         }
                     )
                 }
@@ -438,10 +437,10 @@ fun CrocApp(
                     SendScreen(
                         viewModel = sendViewModel,
                         onNavigateToHistory = {
-                            navController.navigate(CrocDestination.History.route)
+                            navigateToSecondary(CrocDestination.History.route)
                         },
                         onNavigateToSettings = {
-                            navController.navigate(CrocDestination.Settings.route)
+                            navigateToSecondary(CrocDestination.Settings.route)
                         }
                     )
                 }
@@ -449,13 +448,13 @@ fun CrocApp(
                     ReceiveScreen(
                         viewModel = receiveViewModel,
                         onOpenScanner = {
-                            navController.navigate("scanner")
+                            navigateToSecondary("scanner")
                         },
                         onNavigateToHistory = {
-                            navController.navigate(CrocDestination.History.route)
+                            navigateToSecondary(CrocDestination.History.route)
                         },
                         onNavigateToSettings = {
-                            navController.navigate(CrocDestination.Settings.route)
+                            navigateToSecondary(CrocDestination.Settings.route)
                         }
                     )
                 }
@@ -638,17 +637,20 @@ fun CrocApp(
                     )
                 }
             }
-            Scaffold { paddingValues ->
+            Scaffold(
+                contentWindowInsets = WindowInsets(0, 0, 0, 0)
+            ) { paddingValues ->
                 mainContent(Modifier.padding(paddingValues))
             }
         }
     } else {
         Scaffold(
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 AnimatedVisibility(
                     visible = showBottomBar,
-                    enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                    exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+                    enter = expandVertically(tween(200, easing = FastOutSlowInEasing)) + fadeIn(tween(200)),
+                    exit = shrinkVertically(tween(170, easing = FastOutSlowInEasing)) + fadeOut(tween(150))
                 ) {
                     NavigationBar(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer,

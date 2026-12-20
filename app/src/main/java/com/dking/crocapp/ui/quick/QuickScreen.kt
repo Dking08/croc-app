@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -109,11 +110,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -162,6 +165,7 @@ fun QuickScreen(
     CrocVerificationDialog(viewModel.verificationPrompt, viewModel::answerVerification)
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+    val haptics = LocalHapticFeedback.current
     var showReceiveCodeDialog by remember { mutableStateOf(false) }
     var showLocalFilePicker by remember { mutableStateOf(false) }
 
@@ -217,6 +221,7 @@ fun QuickScreen(
     }
 
     val onSendClick: () -> Unit = {
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         if (uiState.quickSendCode.isBlank()) {
             val code = viewModel.ensureQuickSendCode()
             Toast.makeText(
@@ -234,6 +239,7 @@ fun QuickScreen(
         }
     }
     val onClipboardSendClick: () -> Unit = {
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         val text = clipboardManager.getText()?.text ?: ""
         if (text.isBlank()) {
             Toast.makeText(context, R.string.quick_clipboard_empty_toast, Toast.LENGTH_SHORT).show()
@@ -250,6 +256,7 @@ fun QuickScreen(
         }
     }
     val onReceiveClick: () -> Unit = {
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         if (uiState.quickReceiveCode.isBlank()) {
             showReceiveCodeDialog = true
         } else {
@@ -257,6 +264,7 @@ fun QuickScreen(
         }
     }
     val onQrReceiveClick: () -> Unit = {
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         if (hasCamera) {
             onOpenScanner { code ->
                 viewModel.startReceiveFromQr(code)
@@ -267,6 +275,7 @@ fun QuickScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 title = {
@@ -404,9 +413,9 @@ fun QuickScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 24.dp, vertical = 12.dp)
-                                .padding(bottom = 264.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                                .padding(horizontal = 24.dp, vertical = 4.dp)
+                                .padding(bottom = 256.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             QuickBrandHeader(isTv = isTv)
                         }
@@ -501,8 +510,8 @@ private fun QuickBrandHeader(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp, bottom = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(top = 4.dp, bottom = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
             text = stringResource(R.string.quick_hero_title),

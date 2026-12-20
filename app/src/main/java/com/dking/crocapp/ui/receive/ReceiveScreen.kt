@@ -10,7 +10,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -21,9 +23,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,6 +45,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.InsertDriveFile
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
@@ -76,8 +81,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -123,6 +132,7 @@ fun ReceiveScreen(
     val isTv = rememberIsTvDevice()
     val hasCamera = rememberHasCamera()
     val clipboardManager = LocalClipboardManager.current
+    val haptics = LocalHapticFeedback.current
     var hideCodePhrase by remember { mutableStateOf(true) }
     var showAllFiles by remember { mutableStateOf(false) }
     val codeFocusRequester = remember { FocusRequester() }
@@ -178,14 +188,28 @@ fun ReceiveScreen(
     val borderColor = MaterialTheme.colorScheme.tertiary
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        stringResource(R.string.nav_receive),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.croc_icon),
+                            contentDescription = "croc-app icon",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                        )
+                        Text(
+                            stringResource(R.string.nav_receive),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 },
                 actions = {
                     IconButton(
@@ -210,6 +234,7 @@ fun ReceiveScreen(
             if (!isTransferActive) {
                 ExtendedFloatingActionButton(
                     onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         if (isLegacyFallback) {
                             viewModel.retryWithLegacy()
                         } else {
@@ -247,6 +272,7 @@ fun ReceiveScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .animateContentSize()
                 .padding(horizontal = 16.dp),
@@ -291,17 +317,38 @@ fun ReceiveScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Lock,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp),
+                                    tint = MaterialTheme.colorScheme.onTertiaryContainer
+                                )
+                            }
                             Text(
                                 text = "Secret Code",
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Bold
                             )
                             if (uiState.defaultCodePhrase.isNotBlank() && uiState.defaultCodePhrase == uiState.codePhrase) {
-                                Text(
-                                    text = "Default",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.tertiary
-                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
+                                ) {
+                                    Text(
+                                        text = "Default",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
                             }
                         }
                         EngineBadge(
@@ -400,8 +447,13 @@ fun ReceiveScreen(
                                     }
                                     IconButton(
                                         onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             val clip = clipboardManager.getText()?.text ?: ""
-                                            viewModel.updateCodePhrase(clip)
+                                            if (clip.isBlank()) {
+                                                Toast.makeText(context, R.string.quick_clipboard_empty_toast, Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                viewModel.updateCodePhrase(clip)
+                                            }
                                         },
                                         modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
                                     ) {
@@ -412,31 +464,42 @@ fun ReceiveScreen(
                         )
                     }
 
-                    // Action pills (borderless tonal chips)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        maxLines = 2
+                    // Clean equal-width action tile dock (no ragged FlowRow wrapping)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (hasCamera) {
-                            ReceiveTonalActionPill(
+                            ReceiveCodeActionTile(
                                 icon = Icons.Rounded.QrCodeScanner,
                                 label = stringResource(R.string.action_scan_qr),
                                 enabled = !isTransferActive,
-                                onClick = onOpenScanner
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOpenScanner()
+                                },
+                                modifier = Modifier.weight(1f)
                             )
                         }
-                        ReceiveTonalActionPill(
+                        ReceiveCodeActionTile(
                             icon = Icons.Rounded.Save,
                             label = stringResource(R.string.action_save),
                             enabled = !isTransferActive && uiState.codePhrase.isNotBlank(),
-                            onClick = { viewModel.saveCurrentCode() }
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.saveCurrentCode()
+                            },
+                            modifier = Modifier.weight(1f)
                         )
-                        ReceiveTonalActionPill(
+                        ReceiveCodeActionTile(
                             icon = Icons.Rounded.RestartAlt,
                             label = stringResource(R.string.action_clear),
                             enabled = !isTransferActive && (uiState.codePhrase.isNotBlank() || uiState.receivedFiles.isNotEmpty()),
-                            onClick = { viewModel.resetTransfer() }
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.resetTransfer()
+                            },
+                            modifier = Modifier.weight(1f)
                         )
                     }
 
@@ -520,38 +583,46 @@ fun ReceiveScreen(
                         }
                     }
 
-                    // Saved codes — scrollable 2-row horizontal grid
+                    // Saved codes — clean single-row horizontal strip
                     if (uiState.savedCodePhrases.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            uiState.savedCodePhrases.chunked(2).forEach { column ->
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    column.forEach { savedCode ->
-                                        SavedCodeChipWithActions(
-                                            code = savedCode,
-                                            enabled = !isTransferActive,
-                                            onUse = { viewModel.startReceiveWithCode(savedCode) },
-                                            onCopy = {
-                                                clipboardManager.setText(
-                                                    androidx.compose.ui.text.AnnotatedString(savedCode)
-                                                )
-                                            },
-                                            onShare = {
-                                                val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                                    type = "text/plain"
-                                                    putExtra(android.content.Intent.EXTRA_TEXT, savedCode)
-                                                    putExtra(android.content.Intent.EXTRA_SUBJECT, "croc code")
-                                                }
-                                                runCatching {
-                                                    context.startActivity(android.content.Intent.createChooser(shareIntent, "Share code"))
-                                                }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = stringResource(R.string.quick_saved_codes),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                uiState.savedCodePhrases.forEach { savedCode ->
+                                    SavedCodeChipWithActions(
+                                        code = savedCode,
+                                        enabled = !isTransferActive,
+                                        onUse = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            viewModel.startReceiveWithCode(savedCode)
+                                        },
+                                        onCopy = {
+                                            clipboardManager.setText(
+                                                androidx.compose.ui.text.AnnotatedString(savedCode)
+                                            )
+                                            Toast.makeText(context, R.string.qr_code_copied, Toast.LENGTH_SHORT).show()
+                                        },
+                                        onShare = {
+                                            val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(android.content.Intent.EXTRA_TEXT, savedCode)
+                                                putExtra(android.content.Intent.EXTRA_SUBJECT, "croc code")
                                             }
-                                        )
-                                    }
+                                            runCatching {
+                                                context.startActivity(android.content.Intent.createChooser(shareIntent, "Share code"))
+                                            }
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -661,9 +732,9 @@ fun ReceiveScreen(
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                     ),
-                    shape = MaterialTheme.shapes.extraLarge
+                    shape = MaterialTheme.shapes.large
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -677,12 +748,12 @@ fun ReceiveScreen(
                             Text(
                                 text = stringResource(R.string.receive_received_text),
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Bold
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = formatBytes(completedState.totalBytes),
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 if (isUrl) {
@@ -709,9 +780,11 @@ fun ReceiveScreen(
                                 }
                                 IconButton(
                                     onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         clipboardManager.setText(
                                             androidx.compose.ui.text.AnnotatedString(receivedText)
                                         )
+                                        Toast.makeText(context, R.string.qr_code_copied, Toast.LENGTH_SHORT).show()
                                     },
                                     modifier = Modifier
                                         .size(32.dp)
@@ -725,12 +798,19 @@ fun ReceiveScreen(
                                 }
                             }
                         }
-                        Text(
-                            text = receivedText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 12,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                        )
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            Text(
+                                text = receivedText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 12,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                                    .padding(12.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -900,40 +980,44 @@ private fun SavedCodeChipWithActions(
 }
 
 @Composable
-private fun ReceiveTonalActionPill(
+private fun ReceiveCodeActionTile(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     enabled: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val bg = if (enabled) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
-    val fg = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-    androidx.compose.material3.Surface(
+    val bg = if (enabled) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.45f)
+    val fg = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+    Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = CircleShape,
+        shape = MaterialTheme.shapes.medium,
         color = bg,
         contentColor = fg,
-        modifier = Modifier
-            .height(38.dp)
-            .tvFocusOutline(shape = CircleShape, focusedScale = 1.04f)
+        modifier = modifier
+            .height(56.dp)
+            .tvFocusOutline(shape = MaterialTheme.shapes.medium, focusedScale = 1.04f)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 13.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(18.dp),
                 tint = if (enabled) MaterialTheme.colorScheme.tertiary else fg
             )
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
