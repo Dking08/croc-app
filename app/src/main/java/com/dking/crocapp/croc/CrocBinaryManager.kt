@@ -54,11 +54,11 @@ class CrocBinaryManager(private val context: Context) {
     companion object {
         private const val TAG = "CrocBinaryManager"
         private const val BINARY_NAME = "croc"
-        private const val BINARY_VERSION = "11.7.2"
+        private const val BINARY_VERSION = "11.7.5"
         private const val DOWNLOAD_URL =
-            "https://github.com/schollz/croc/releases/download/v11.7.2/croc_v11.7.2_Linux-ARM64.tar.gz"
+            "https://github.com/schollz/croc/releases/download/v11.7.5/croc_v11.7.5_Linux-ARM64.tar.gz"
         private const val CURRENT_SHA256 =
-            "b362b86bbaaa9f77b49597457dbb4ede47b74ceabdf6439b5eccaa684c3af0d4"
+            "13d0615e70d641f985453e5f376590f2a72737e2ed90b10e5e6b93cea3b1cea0"
 
         private const val LEGACY_BINARY_NAME = "croc_legacy"
         private const val LEGACY_BINARY_VERSION = "10.6.0"
