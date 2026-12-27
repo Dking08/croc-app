@@ -39,7 +39,7 @@ const (
 // with an appropriate reason.
 //
 // This applies to context expirations as well unfortunately.
-// See https://github.com/nhooyr/websocket/issues/242#issuecomment-633182220
+// See https://github.com/coder/websocket/issues/242#issuecomment-633182220
 type Conn struct {
 	noCopy noCopy
 
@@ -59,6 +59,7 @@ type Conn struct {
 	readHeaderBuf  [8]byte
 	readControlBuf [maxControlPayload]byte
 	msgReader      *msgReader
+	pendingClose   pendingReadClose // Guarded by readMu.
 
 	// Write state.
 	msgWriter      *msgWriter

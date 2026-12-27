@@ -10,20 +10,25 @@ describe("Blog", () => {
     render(<Blog />);
 
     expect(
-      screen.getByRole("heading", { name: "The croc blog" }),
+      screen.getByRole("heading", { name: "croc docs", level: 1 }),
     ).toBeVisible();
     const posts = within(screen.getByRole("region", { name: "All posts" }));
     const articles = posts.getAllByRole("article");
-    expect(articles).toHaveLength(19);
+    expect(articles).toHaveLength(20);
     expect(posts.getAllByRole("heading", { level: 2 })[0]).toHaveTextContent(
-      "What it costs to keep croc running",
+      "croc v11.7 gets ready for post-quantum crypto",
     );
-    expect(posts.getAllByRole("heading", { level: 2 })[8]).toHaveTextContent(
+    expect(posts.getAllByRole("heading", { level: 2 })[9]).toHaveTextContent(
       "How fast is croc?",
     );
     for (const article of articles) {
       expect(within(article).getAllByRole("link")).toHaveLength(1);
       expect(article.querySelector("time")).toBeVisible();
+      const link = within(article).getByRole("link");
+      const slug = link.getAttribute("href")!.split("/").at(-1);
+      expect(link.querySelector("img")).toHaveAttribute("src", `/blog/images/square/${slug}.webp`);
+      expect(link.querySelector("img")).toHaveAttribute("width", "640");
+      expect(link.querySelector("img")).toHaveAttribute("height", "640");
     }
     expect(screen.queryByRole("navigation", {
       name: "Blog post categories",
@@ -34,8 +39,8 @@ describe("Blog", () => {
       }),
     ).toBeVisible();
     expect(
-      screen.getByRole("link", { name: "croc field notes home" }),
-    ).toHaveAttribute("href", "/blog");
+      screen.queryByRole("link", { name: "croc docs home" }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByRole("navigation", {
       name: "More ways to transfer with croc",
     })).not.toBeInTheDocument();
@@ -52,6 +57,30 @@ describe("Blog", () => {
     expect(document.querySelector('meta[name="twitter:card"]')).toHaveAttribute(
       "content",
       "summary_large_image",
+    );
+  });
+
+  it("renders the v11.7 update with PQ requirements, limitations, and release metadata", () => {
+    render(<Blog slug="croc-v11-7-release-update" />);
+
+    expect(screen.getByRole("heading", {
+      name: "croc v11.7 gets ready for post-quantum crypto", level: 1,
+    })).toBeVisible();
+    const article = document.querySelector<HTMLElement>(".blog-article-body")!;
+    expect(article.querySelector("pre")).toHaveTextContent("croc --pake pq send file.txt");
+    expect(article).toHaveTextContent("unaudited draft protocol");
+    expect(article).toHaveTextContent("SSH sharing and stored transfers keep their existing protocols");
+    expect(within(article).getByRole("link", { name: "handshake documentation" })).toHaveAttribute(
+      "href", "https://github.com/schollz/croc/blob/v11.7.0/src/pakekey/PQ.md",
+    );
+    expect(document.querySelector(".blog-article-cover img")).toHaveAttribute(
+      "src", "/blog/images/croc-v11-7-release-update.webp",
+    );
+    expect(document.querySelector('link[rel="canonical"]')).toHaveAttribute(
+      "href", "https://getcroc.com/blog/croc-v11-7-release-update",
+    );
+    expect(document.querySelector('meta[property="og:image"]')).toHaveAttribute(
+      "content", "https://getcroc.com/blog/images/croc-v11-7-release-update.jpg",
     );
   });
 
@@ -106,9 +135,9 @@ describe("Blog", () => {
     expect(screen.getByRole("cell", { name: "Six-word read/write and read-only invitations" })).toBeVisible();
     expect(
       screen.getByRole("img", {
-        name: /one host shell, a shared PTY, and separate read\/write and read-only invitations/i,
+        name: /one host terminal connects to two guest terminals/i,
       }),
-    ).toHaveClass("blog-article-visual-cover");
+    ).toHaveAttribute("src", "/blog/images/share-terminal-with-croc-ssh.webp");
     expect(document.querySelector('meta[property="og:image"]')).toHaveAttribute(
       "content",
       "https://getcroc.com/blog/images/share-terminal-with-croc-ssh.jpg",
@@ -181,8 +210,8 @@ describe("Blog", () => {
     expect(screen.getByRole("link", { name: "benchmark record" })).toHaveAttribute(
       "href", "https://github.com/schollz/croc/blob/main/src/docs/CLI_FOLDER_BENCHMARK.md",
     );
-    const article = document.querySelector(".blog-article-body");
-    expect(screen.getAllByRole("heading", { level: 2 }).map(h => h.textContent)).toEqual([
+    const article = document.querySelector<HTMLElement>(".blog-article-body")!;
+    expect(within(article).getAllByRole("heading", { level: 2 }).map(h => h.textContent)).toEqual([
       "Sending multiple files", "Sending one large file",
     ]);
     expect(screen.queryByRole("navigation", { name: "In this field note" })).not.toBeInTheDocument();
@@ -212,9 +241,9 @@ describe("Blog", () => {
     );
     expect(
       screen.getByRole("img", {
-        name: /three black-and-white panels/i,
+        name: /a teal shield with an ivory checkmark and a gold key/i,
       }),
-    ).toHaveClass("blog-article-visual-cover");
+    ).toHaveAttribute("src", "/blog/images/croc-v11-release-update.webp");
     expect(document.querySelector('meta[property="article:section"]')).toHaveAttribute(
       "content",
       "Updates",
@@ -260,9 +289,9 @@ describe("Blog", () => {
     );
     expect(
       screen.getByRole("img", {
-        name: /Tailcat direct transport, public DERP fallback/i,
+        name: /two teal laptops connected by a gold double-headed arrow/i,
       }),
-    ).toHaveClass("blog-article-visual-cover");
+    ).toHaveAttribute("src", "/blog/images/croc-v11-3-release-update.webp");
   });
 
   it("renders a direct article route", () => {
@@ -273,7 +302,7 @@ describe("Blog", () => {
     ).toBeVisible();
     expect(screen.queryByText("IN ONE SENTENCE")).not.toBeInTheDocument();
     expect(document.title).toBe(
-      "What the three words are doing | croc field notes",
+      "What the three words are doing | croc docs",
     );
     expect(
       screen.getByRole("img", {

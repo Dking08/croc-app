@@ -1,7 +1,7 @@
 ![GitHub release (latest SemVer)](https://img.shields.io/github/v/release/gaissmai/bart)
 [![Go Reference](https://pkg.go.dev/badge/github.com/gaissmai/bart.svg)](https://pkg.go.dev/github.com/gaissmai/bart#section-documentation)
 [![CodeRabbit Pull Request Reviews](https://img.shields.io/coderabbit/prs/github/gaissmai/bart)](https://coderabbit.ai)
-[![Mentioned in Awesome Go](https://awesome.re/mentioned-badge-flat.svg)](https://github.com/avelino/awesome-go)
+[![Mentioned in Awesome Go](https://awesome.re/mentioned-badge-flat.svg)](https://github.com/avelino/awesome-go#networking)
 [![CI](https://github.com/gaissmai/bart/actions/workflows/go.yml/badge.svg)](https://github.com/gaissmai/bart/actions/workflows/go.yml)
 [![Coverage Status](https://coveralls.io/repos/github/gaissmai/bart/badge.svg)](https://coveralls.io/github/gaissmai/bart)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
@@ -9,49 +9,34 @@
 
 # package bart
 
-The bart package provides some **Balanced Routing Tables (BART)** for
-fastest IP-to-CIDR lookups and related tasks such as:
+The `bart` package provides **Balanced Routing Tables (BART)** for high-performance IP-to-CIDR lookups and prefix management:
 
-- **ACL** determine extremely fast whether an IP address matches any of millions of CIDR rules.
-- **RIB** handle very large routing tables with low memory overhead, while keeping lookups fast.
-- **FIB** high-speed lookups, achieve LPM in constant-time for packet forwarding in the datapath.
+- **ACL** (access control lists): quickly decide whether an IP address matches any of millions of CIDR rules.
+- **RIB** (routing information bases): handle very large routing tables with low memory overhead and fast lookups.
+- **FIB** (forwarding information bases): freeze a routing table into an immutable copy with even faster lookups and less memory.
 
-BART is designed for workloads where both speed and/or memory efficiency matter,
-making it a best fit for firewalls, routers, or any system that needs large-scale
-IP prefix matching.
+BART is designed for workloads where speed and memory efficiency matter most, which makes it well suited for firewalls, routers, and network telemetry systems.
+
+How BART works, from multibit tries to frozen tables, is explained step by step in the [BART wiki](https://github.com/gaissmai/bart/wiki).
 
 ## Overview
 
-BART is implemented as a multibit trie with a fixed stride of 8 bits,
-using a fast mapping function derived from Donald E. Knuth’s
-**Allotment Routing Table** (ART) algorithm, to map the possible prefixes
-at each level into a complete binary tree.
+BART offers two table variants for different use cases, and a frozen copy of each:
+- **`bart.Table[T]`**: stores a payload of type `T` with each prefix.
+- **`bart.Lite`**: a payload-free variant for ACLs and other prefix sets, a thin wrapper around `Table[struct{}]`.
+- **`bart.Frozen[T]`** and **`bart.LiteFrozen`**: optional immutable copies made by `Table.Freeze` and `Lite.Freeze`, faster and smaller: `Frozen[T]` has only `Lookup` and `Contains`, `LiteFrozen` only `Contains`. Worth it for large tables that are read far more often than they change, e.g. a forwarding table (FIB) frozen from the routing table (RIB) after a batch of updates.
 
-BART implements three different routing tables, each optimized for specific
-use cases:
-- **bart.Lite**
-- **bart.Table**
-- **bart.Fast**
-
-For **bart.Table** this binary tree is represented with popcount‑compressed
-sparse arrays for **level compression**.
-Combined with a **novel path and fringe compression**, this design reduces
-memory consumption by nearly two orders of magnitude compared to classical ART.
-
-For **bart.Fast**, an additional 256 bytes per node are used to
-achieve faster level traversal in the multibit trie.
-
-**bart.Lite** is a special form of **bart.Table**, but without a payload, and therefore
-has the lowest memory overhead while maintaining the same lookup times.
+BART is a multibit trie with a stride of 8 bits, built on Donald E. Knuth’s **Allotment Routing Table** (ART). [Popcount compression](https://github.com/gaissmai/bart/wiki/Popcount-Compression), [leaves and fringes](https://github.com/gaissmai/bart/wiki/Leaves-and-Fringes) and [internal path compression](https://github.com/gaissmai/bart/wiki/Path-Compression) cut the memory by nearly two orders of magnitude compared to ART, with comparable lookup times. There are never more nodes than prefixes, and the structure depends only on the stored prefixes, not on the order of the updates. A [frozen table](https://github.com/gaissmai/bart/wiki/Frozen-Tables) compiles the same trie into flat arrays, with direct pointing over the first 16 bits for an IP version with at least 1,024 prefixes (below, a lookup starts at the root): on the full Internet table, lookups with a match are about 30% faster for IPv4 and 25% for IPv6 in the caches, twice as fast over the whole table, with half the memory for IPv4 and two thirds for IPv6, see [Benchmarks](#benchmarks).
 
 ## Getting Started
 
-### Example: simple ACL with bart.Lite
+### Example: Simple ACL with `bart.Lite`
 
 ```go
 package main
 
 import (
+  "fmt"
   "net/netip"
 
   "github.com/gaissmai/bart"
@@ -68,7 +53,7 @@ func main() {
   allowList.Insert(p("2001:db8::/32"))
   allowList.Insert(p("10.0.0.0/24"))
 
-  // Test some IPs with Contains (longest-prefix match)
+  // Check some IPs: Contains reports whether any prefix covers the address
   testIPs := []netip.Addr{
     a("192.168.1.100"), // allowed (matches 192.168.0.0/16)
     a("2001:db8::1"),   // allowed (matches 2001:db8::/32)
@@ -77,230 +62,155 @@ func main() {
 
   for _, ip := range testIPs {
     if allowList.Contains(ip) {
-      fmt.Printf("✅ %s is allowed\n", ip)
+      fmt.Printf("%s is allowed\n", ip)
     } else {
-      fmt.Printf("❌ %s is denied\n", ip)
-    }
-  }
-
-  // Exact-prefix checks with Get (not longest-prefix match)
-  exactPrefixes := []netip.Prefix{
-    p("192.168.0.0/16"),  // exists exactly
-    p("192.168.1.0/24"),  // doesn't exist (would be covered by /16, but not stored exactly)
-    p("10.0.0.0/24"),     // exists exactly
-    p("10.0.0.0/16"),     // doesn't exist (only /24 is stored)
-  }
-
-  fmt.Println("\nExact-prefix checks:")
-  for _, pfx := range exactPrefixes {
-    if allowList.Get(pfx) {
-      fmt.Printf("✅ Exact prefix %s exists in table\n", pfx)
-    } else {
-      fmt.Printf("❌ Exact prefix %s not found in table\n", pfx)
+      fmt.Printf("%s is denied\n", ip)
     }
   }
 }
 ```
 
-## Comparison
- 
- | Aspect | Table | Lite | Fast |
- |--------|-------------|-------------|-------------|
- | **Per-level Speed** | ⚡ **O(1)** | ⚡ **O(1)** | 🚀 **O(1), ~25% faster** |
- | **Overall Lookup** | O(trie_depth) | O(trie_depth) | O(trie_depth) |
- | **IPv4 Performance** | ~3 level traversals | ~3 level traversals | ~3 level traversals |
- | **IPv6 Performance** | ~6 level traversals | ~6 level traversals | ~6 level traversals |
- | **IPv6 vs IPv4** | ~2× slower | ~2× slower | ~2× slower |
- | **Memory** | efficient | very efficient | less efficient |
- | **Update** | very fast | best | fast |
+## API
 
-A more detailed description can be found in [NODETYPES.md](NODETYPES.md).
+BART offers a rich API for `Table[T]` and `Lite`:
 
-## When to Use Each Type
+- **Prefix aggregation**: fast compaction of ACLs with `Lite.AggregatePersist`, and of routing tables with `Table.AggregatePersist`, which merges only prefixes with the same value, so that every lookup stays the same, up to values equal by an `Equal` method of `T`.
+- **Containment queries**: fast membership tests for ACLs with `Contains`.
+- **Lookups**: fast longest-prefix matching for routing tables with `Lookup` and related methods.
+- **Modification**: in-place updates (`Insert`, `Delete`, `Modify`, ...), persistent copy-on-write variants (`InsertPersist`, `DeletePersist`, ...), and transactions for batches of updates (`Table.Txn`, `Lite.Txn`).
+- **Overlap detection**: fast checks with `Overlaps` and related methods.
+- **Iteration**: iterators over all entries, sorted or unsorted (`All`, `AllSorted`, ...).
+- **Subnets and supernets**: iterators over the subnets in CIDR order (`Subnets`) and over the supernets from the most to the least specific (`Supernets`).
+- **Comparison, union and difference**: `Equal` of two tables, `Union` and `Difference`, a table without the addresses of another, e.g. a routing table minus bogons or allowed minus denied networks; with `UnionPersist` and `DifferencePersist` as persistent variants.
+- **Serialization**: a hierarchical tree diagram (`Fprint`).
 
-### 🎯 **bart.Table[V]** - The Balanced Choice                                                                        
-- **Recommended** for most routing table use cases
-- Near-optimal per-level performance with excellent memory efficiency
-- Very fast updates (insert/delete)
-- Perfect balance for both IPv4 and IPv6 routing tables (use it for RIB)
- 
-### 🪶 **bart.Lite** - The Minimalist
-- **Specialized** for prefix-only operations, no payload
-- Same per-level performance as *bart.Table[V]* but ~35% less memory
-- Optimal updates (insert/delete), ~25% faster than *bart.Table[V]*
-- Ideal for IPv4/IPv6 allowlists and set-based operations (use it for ACL)
- 
-### 🚀 **bart.Fast[V]** - The Lookup Performance Champion
-- **~25% faster** when memory constraints allow
-- Fast updates (insert/delete), ~50% slower than *bart.Table[V]*
-- Best choice for lookup-intensive applications (use it for FIB)
+## Concurrency Model
 
-## Bitset Efficiency
+Readers use immutable snapshots without any locking. A writer builds the next snapshot with the `Persist` methods or, for a batch of updates, with a transaction (`Table.Txn`, `Lite.Txn`), and publishes it through an atomic pointer. For a forwarding table, the writer publishes a frozen copy instead, made with `Freeze` after a batch of updates. In-place updates such as `Insert` and `Delete` require a lock shared by readers and writers. Details and costs: [Persistence and Transactions](https://github.com/gaissmai/bart/wiki/Persistence-and-Transactions) and [Using BART](https://github.com/gaissmai/bart/wiki/Using-BART).
 
-The BART algorithm is based on fixed-size bit vectors and precomputed lookup tables.
-Lookups are executed entirely with fast, cache-resident bitmask operations, which
-modern CPUs accelerate using specialized instructions such as POPCNT, LZCNT, and TZCNT.
+The snapshots of a `Table` share their values. If the value type is or contains a pointer, a slice or a map, never change a stored value in place; store a new value instead.
 
-For maximum performance, specify the CPU feature set when compiling.
-See the [Go minimum requirements](https://go.dev/wiki/MinimumRequirements#architectures) for details.
+See the concurrent examples:
+- [ExampleLite](example_lite_test.go)
+- [ExampleTable](example_table_test.go)
+
+## Build for your CPU
+
+A lookup consists mainly of bitmask operations on 256-bit bitsets, which the CPU executes with instructions like `POPCNT`, `LZCNT`, and `TZCNT`. Tell the compiler the feature level of your CPU at build time:
 
 ```bash
 # Example for AMD64, choose v2/v3/v4 to match your CPU features.
 GOAMD64=v3 go build
 
-# On ARM64, Go auto-selects CPU instructions.
-
-```
-Critical loops over these fixed-size bitsets can be unrolled for additional speed,
-ensuring predictable memory access and efficient use of CPU pipelines.
-
-```go
-func (b *BitSet256) popcnt() (cnt int) {
-  return bits.OnesCount64(b[0]) +
-      bits.OnesCount64(b[1]) +
-      bits.OnesCount64(b[2]) +
-      bits.OnesCount64(b[3])
-}
+# On ARM64, the default target is v8.0. Set GOARM64 for newer targets, for example:
+GOARM64=v8.2,lse go build
 ```
 
-## Concurrency model
-
-There are examples demonstrating how to use bart concurrently with multiple readers and writers.
-Readers can always access the table lock‑free. Writers synchronize with a mutex so that only one writer
-modifies the persistent table at a time, without relying on CAS, which can be problematic with multiple
-long‑running writers.
-
-The combination of lock-free concurrency, fast lookup and update times and low memory consumption
-provides clear advantages for any routing daemon.
-
-But as always, it depends on the specific use case.
-
-See the concurrent tests for concrete examples of this pattern:
-- [ExampleFast](example_fast_concurrent_test.go)
-- [ExampleLite](example_lite_concurrent_test.go)
-- [ExampleTable](example_table_concurrent_test.go)
-
-
-## Additional Use Cases
-
-Beyond high-performance prefix matching, BART also excels at detecting overlaps
-between two routing tables.
-In internal benchmarks the check runs in a few nanoseconds per query with zero
-heap allocations on a modern CPU.
-
-## API
-
-BART has a rich API for CRUD, lookup, comparison, iteration,
-serialization and persistence.
-
-**Table** and **Fast** expose the identical API, while **Lite** deviates from
-the common API since it carries no payload. Additionally, **Lite** provides
-specialized methods like `Aggregate` to compact ACL prefixes in-place.
-
-```go
-import "github.com/gaissmai/bart"
-
-type Table[V any] struct {
-  // Has unexported fields.
-}
-
-func (t *Table[V]) Contains(netip.Addr) bool
-func (t *Table[V]) Lookup(netip.Addr) (V, bool)
-
-func (t *Table[V]) LookupPrefix(netip.Prefix) (V, bool)
-func (t *Table[V]) LookupPrefixLPM(netip.Prefix) (netip.Prefix, V, bool)
-
-func (t *Table[V]) Get(netip.Prefix) (V, bool)
-func (t *Table[V]) Insert(netip.Prefix, V)
-func (t *Table[V]) Delete(netip.Prefix)
-func (t *Table[V]) Modify(netip.Prefix, cb func(V, bool) (V, bool))
-
-func (t *Table[V]) InsertPersist(netip.Prefix, V) *Table[V]
-func (t *Table[V]) DeletePersist(netip.Prefix) *Table[V]
-func (t *Table[V]) ModifyPersist(netip.Prefix, cb func(V, bool) (V, bool)) *Table[V]
-
-func (t *Table[V]) Clone() *Table[V]
-func (t *Table[V]) Union(o *Table[V])
-func (t *Table[V]) UnionPersist(o *Table[V]) *Table[V]
-
-func (t *Table[V]) OverlapsPrefix(netip.Prefix) bool
-
-func (t *Table[V]) Overlaps(o *Table[V]) bool
-func (t *Table[V]) Overlaps4(o *Table[V]) bool
-func (t *Table[V]) Overlaps6(o *Table[V]) bool
-
-func (t *Table[V]) Equal(o *Table[V]) bool
-
-func (t *Table[V]) Subnets(netip.Prefix) iter.Seq2[netip.Prefix, V]
-func (t *Table[V]) Supernets(netip.Prefix) iter.Seq2[netip.Prefix, V]
-
-func (t *Table[V]) All() iter.Seq2[netip.Prefix, V]
-func (t *Table[V]) All4() iter.Seq2[netip.Prefix, V]
-func (t *Table[V]) All6() iter.Seq2[netip.Prefix, V]
-
-func (t *Table[V]) AllSorted() iter.Seq2[netip.Prefix, V]
-func (t *Table[V]) AllSorted4() iter.Seq2[netip.Prefix, V]
-func (t *Table[V]) AllSorted6() iter.Seq2[netip.Prefix, V]
-
-func (t *Table[V]) Size() int
-func (t *Table[V]) Size4() int
-func (t *Table[V]) Size6() int
-
-func (t *Table[V]) Fprint(w io.Writer) error
-func (t *Table[V]) MarshalText() ([]byte, error)
-func (t *Table[V]) MarshalJSON() ([]byte, error)
-
-func (t *Table[V]) DumpList4() []DumpListNode[V]
-func (t *Table[V]) DumpList6() []DumpListNode[V]
-```
+Why this matters, and more on the performance: [Performance Engineering in Go](https://github.com/gaissmai/bart/wiki/Performance-Engineering-in-Go).
 
 ## Benchmarks
 
-Please see the extensive [benchmarks](https://github.com/gaissmai/iprbench)
-comparing `bart` with other IP routing table implementations.
+The [benchmarks](https://github.com/gaissmai/iprbench) compare `bart` extensively with other IP routing table implementations.
 
-Just a teaser, `Fast.Lookup` against the Tier1 full
-Internet routing table with random IP address probes:
+Lookups against the full Internet routing table, probed with 1,024 random IP addresses that match or miss, in a random order: the touched part of the table stays in the caches. First `Table.Lookup` against the same table frozen with `Table.Freeze`; the payload is a pointer to a shared route, `Table[*T]`, the usual case:
 
 ```text
-$ GOAMD64=v3 go test -run=xxx -bench=FullFastM/Lookup$ -cpu=1
+$ GOAMD64=v4 go test -run='^$' -bench='^BenchmarkLookup$/^ip=v[46]$/^data=tier1$//op=Lookup/^impl=(Table|Frozen)$' -count=10 | tee lookup.bm
+$ benchstat -row /op,/ip,/probe -col /impl lookup.bm
 goos: linux
 goarch: amd64
 pkg: github.com/gaissmai/bart
-cpu: AMD Ryzen 7 PRO 4750U with Radeon Graphics
-BenchmarkFullFastMatch4/Lookup         	36917803	        31.57 ns/op
-BenchmarkFullFastMatch6/Lookup         	24484578	        48.67 ns/op
-BenchmarkFullFastMiss4/Lookup          	46067090	        24.90 ns/op
-BenchmarkFullFastMiss6/Lookup          	30606994	        38.88 ns/op
-PASS
-ok  	github.com/gaissmai/bart	6.466s
+cpu: AMD EPYC 9275F 24-Core Processor
+                │    Table    │               Frozen                │
+                │   sec/op    │   sec/op     vs base                │
+Lookup v4 match   17.68n ± 1%   11.88n ± 0%  -32.83% (p=0.000 n=10)
+Lookup v4 miss    8.026n ± 0%   7.474n ± 2%   -6.89% (p=0.000 n=10)
+Lookup v6 match   37.61n ± 1%   27.27n ± 1%  -27.50% (p=0.000 n=10)
+Lookup v6 miss    26.19n ± 1%   25.65n ± 4%        ~ (p=0.085 n=10)
+geomean           19.34n        15.78n       -18.36%
 ```
+
+An address without a match rarely gets past the first levels, in the table as in the frozen copy. The frozen copy gains most once the lookups spread over the table, as the traffic of a router does. Over the whole IPv4 table, 1M probes (`go test -run='^$' -bench='^BenchmarkCacheSweep$/^probes=1048576$/' -cpu=1`), ns per lookup:
+
+|                                  | Table | Frozen |      |
+|----------------------------------|------:|-------:|-----:|
+| independent lookups (throughput) |  39.1 |   18.6 | −53% |
+| dependent lookups (latency)      |    97 |     49 | −50% |
+
+The same for ACLs, `Lite.Contains` against the frozen copy of `Lite.Freeze`:
+
+```text
+$ GOAMD64=v4 go test -run='^$' -bench='^BenchmarkLookup$/^ip=v[46]$/^data=tier1$//op=Contains/^impl=(Lite|LiteFrozen)$' -count=10 | tee contains.bm
+$ benchstat -row /op,/ip,/probe -col /impl contains.bm
+goos: linux
+goarch: amd64
+pkg: github.com/gaissmai/bart
+cpu: AMD EPYC 9275F 24-Core Processor
+                  │     Lite     │             LiteFrozen              │
+                  │    sec/op    │   sec/op     vs base                │
+Contains v4 match   15.290n ± 1%   9.839n ± 1%  -35.65% (p=0.000 n=10)
+Contains v4 miss     7.690n ± 0%   7.093n ± 1%   -7.77% (p=0.000 n=10)
+Contains v6 match    27.59n ± 1%   26.15n ± 2%   -5.22% (p=0.000 n=10)
+Contains v6 miss     25.57n ± 1%   25.11n ± 2%   -1.80% (p=0.000 n=10)
+geomean              16.97n        14.63n       -13.79%
+```
+
+For an ACL, freeze `l.AggregatePersist()` instead of `l`: the fewest prefixes with the same `Contains`, on the full table about a fifth, a smaller and faster copy.
+
+The frozen copies also need less memory, in bytes per prefix of the same table (`go test -run='^$' -bench='^BenchmarkMem$/^data=tier1-[46]$/'`):
+
+|      | Table | Frozen | Lite | LiteFrozen |
+|------|------:|-------:|-----:|-----------:|
+| IPv4 |  28.6 |   13.9 | 19.4 |        5.9 |
+| IPv6 |  49.4 |   30.3 | 40.6 |       22.2 |
+
+The table holds 1,079,475 IPv4 and 263,049 IPv6 prefixes, a snapshot of [bgp.tools](https://bgp.tools), see [Credit](#credit).
 
 ## Compatibility Guarantees
 
-The package is currently released as a pre-v1 version, which gives the author the freedom to break
-backward compatibility to help improve the API as he learns which initial design decisions would need
-to be revisited to better support the use cases that the library solves for.
+The package is pre-v1. Breaking changes are possible if they improve the API, but they are rare. The new `Table` with internal path compression brings such changes, see the [Changelog](Changelog.md).
 
-These occurrences are expected to be rare in frequency and the API is already quite stable.
+### Deprecated: `bart.Fast`
+
+`bart.Fast` is deprecated and is now a type alias for `bart.Table`:
+
+```go
+// Deprecated: use Table.
+type Fast[T any] = Table[T]
+```
+
+With Go 1.26 or later, `go fix` migrates your code automatically:
+
+```text
+go get github.com/gaissmai/bart@latest
+go fix -diff ./...    # preview changes
+go fix ./...          # apply changes
+```
+
+The alias will be removed in a future release.
 
 ## Contribution
 
-Please open an issue for discussion before sending a pull request.
+Please open an issue to discuss your idea before sending a pull request.
 
 ## Credit
 
-Standing on the shoulders of giants.
+Standing on the shoulders of giants. Credits go to:
+- the engineering team at Tailscale,
+- Daniel Lemire for his inspiring blog,
+- Donald E. Knuth for the Allotment Routing Table ([ART](https://github.com/hariguchi/art/tree/master/orig)) algorithm, and
+- Yoichi Hariguchi, who [deciphered it](https://github.com/hariguchi/art/blob/master/docs/art.pdf).
 
-Credits for many inspirations go to
+The full Internet routing table used by the tests and benchmarks is a
+snapshot of the table of [bgp.tools](https://bgp.tools), used with their
+permission.
 
-- the clever folks at Tailscale,
-- to Daniel Lemire for his inspiring blog,
-- to Donald E. Knuth for the Allotment Routing Table [ART](https://github.com/hariguchi/art/tree/master/orig) algorithm and
-- to Yoichi Hariguchi who [deciphered it](https://github.com/hariguchi/art/blob/master/docs/art.pdf) for us mere mortals
+Claude, the AI assistant by [Anthropic](https://www.anthropic.com), helped
+with proofs of concept, benchmarks, and the documentation, since the author
+is not a native English speaker. Without Claude, the many proofs of
+concept and the benchmarks they needed would not have been possible in
+this time.
 
-And last but not least to the Go team who do a wonderful job!
-
-## LICENSE
+## License
 
 MIT

@@ -82,9 +82,10 @@ background checks are ignored; `--quiet` suppresses the notice. Set
 `CROC_DO_CHECK=0` or `CROC_NO_UPDATE_CHECK=1` (`CROC_NO_UPDATE_CHECK` takes `1`, `0`,
 `true` or `false`), or run `croc --no-update-check send [filename]`, to skip the
 check. To keep skipping it, export `CROC_NO_UPDATE_CHECK=1`, or add `--remember` to a
-regular send or receive that uses `--no-update-check`. `--remember` saves all of that
-run's settings, including a receive code, and replaces earlier ones. Each side
-remembers them separately.
+regular send or receive that uses `--no-update-check`. `--remember` saves that
+run's reusable settings, including a receive code, and replaces earlier ones. Each side
+remembers them separately. The sender address passed with `--ip` applies only to the
+current receive.
 
 ### On macOS
 
@@ -190,7 +191,7 @@ Add the following one-liner function to your ~/.profile (works with any POSIX-co
 croc() { [ $# -eq 0 ] && set -- ""; mkdir -p "$HOME/.config/croc"; docker run --rm -it --user "$(id -u):$(id -g)" -v "$(pwd):/c" -v "$HOME/.config/croc:/.config/croc" -w /c -e CROC_SECRET docker.io/schollz/croc "$@"; }
 ```
 
-You can also just paste it in the terminal for current session. On first run Docker will pull the image. `croc` via Docker will only work within the current directory and its subdirectories.
+You can also just paste it in the terminal for the current session. On first run Docker will pull the image. `croc` via Docker will only work within the current directory and its subdirectories.
 
 ### Build from Source
 

@@ -1677,6 +1677,7 @@ func (b *LocalBackend) populatePeerStatusLocked(sb *ipnstate.StatusBuilder) {
 	}
 	exitNodeID := b.pm.CurrentPrefs().ExitNodeID()
 	blankHostinfo := new(tailcfg.Hostinfo).View()
+	lastProtocols := cn.PeerLastProtocols()
 	for _, p := range cn.Peers() {
 		tailscaleIPs := make([]netip.Addr, 0, p.Addresses().Len())
 		for i := range p.Addresses().Len() {
@@ -1706,6 +1707,9 @@ func (b *LocalBackend) populatePeerStatusLocked(sb *ipnstate.StatusBuilder) {
 			Capabilities:    p.Capabilities().AsSlice(),
 			Protocol:        b.peerWGState[p.StableID()].Protocol,
 		}
+		// The current session comes first, so that LastProtocol
+		// is never empty while Protocol is set.
+		ps.LastProtocol = cmp.Or(ps.Protocol, lastProtocols[p.Key()])
 		for _, f := range b.extHost.Hooks().SetPeerStatus {
 			f(ps, p, cn)
 		}
@@ -6227,6 +6231,9 @@ func (b *LocalBackend) handlePeerWireGuardState(peerKey key.NodePublic, st ipn.P
 		id = peer.StableID()
 	}
 
+	if st == ipn.PeerWireGuardStateEstablished {
+		b.currentNode().SetPeerLastProtocol(peerKey, protocol)
+	}
 	if st == ipn.PeerWireGuardStateNone {
 		old, ok := b.peerWGState[id]
 		if !ok {
@@ -7028,9 +7035,15 @@ func (b *LocalBackend) routerConfigLocked(cfg *wgcfg.Config, prefs ipn.PrefsView
 	}
 	for vip := range vipServiceIPs {
 		if (vip.Is4() && v4) || (vip.Is6() && v6) {
-			rs.Routes = append(rs.Routes, netip.PrefixFrom(vip, vip.BitLen()))
+			p := netip.PrefixFrom(vip, vip.BitLen())
+			rs.Routes = append(rs.Routes, p)
+			rs.ServiceAddrs = append(rs.ServiceAddrs, p)
 		}
 	}
+	// The loop above fills rs.ServiceAddrs in map iteration order, which
+	// varies between calls. Sort it, because router.Config.Equal compares
+	// slices in order.
+	slices.SortFunc(rs.ServiceAddrs, netip.Prefix.Compare)
 
 	// Get any extra Routes an extension may want installed.
 	if extensionRoutesFx, ok := b.extHost.hooks.ExtraRouterConfigRoutes.GetOk(); ok {

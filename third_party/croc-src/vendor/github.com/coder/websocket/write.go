@@ -267,6 +267,8 @@ func (mw *msgWriter) close() {
 	if mw.c.client {
 		mw.c.writeFrameMu.forceLock()
 		putBufioWriter(mw.c.bw)
+		mw.c.bw = nil
+		mw.c.writeBuf = nil
 	}
 
 	mw.writeMu.forceLock()
@@ -309,7 +311,8 @@ func (c *Conn) writeFrame(ctx context.Context, fin bool, flate bool, opcode opco
 	c.closeStateMu.Lock()
 	closeSentErr := c.closeSentErr
 	c.closeStateMu.Unlock()
-	if closeSentErr != nil {
+	// Pongs may still be sent after our close frame (RFC 6455 section 5.5.2).
+	if closeSentErr != nil && opcode != opPong {
 		return 0, net.ErrClosed
 	}
 
@@ -360,13 +363,7 @@ func (c *Conn) writeFrame(ctx context.Context, fin bool, flate bool, opcode opco
 	if opcode == opClose {
 		c.closeStateMu.Lock()
 		c.closeSentErr = fmt.Errorf("sent close frame: %w", net.ErrClosed)
-		closeReceived := c.closeReceivedErr != nil
 		c.closeStateMu.Unlock()
-
-		if closeReceived && !c.casClosing() {
-			c.writeFrameMu.unlock()
-			_ = c.close()
-		}
 	}
 
 	return n, nil
@@ -423,8 +420,4 @@ func extractBufioWriterBuf(bw *bufio.Writer, w io.Writer) []byte {
 	bw.Reset(w)
 
 	return writeBuf
-}
-
-func (c *Conn) writeError(code StatusCode, err error) {
-	c.writeClose(code, err.Error())
 }

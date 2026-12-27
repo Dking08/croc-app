@@ -1371,13 +1371,14 @@ func TestGetFilesInfoZipFolderHonoursFilters(t *testing.T) {
 	}
 	defer func() { _ = os.Chdir(origDir) }()
 
-	filesInfo, _, _, err := GetFilesInfo([]string{"myproj"}, true /*zipfolder*/, true /*ignoreGit*/, []string{"node_modules", ".venv"})
+	filesInfo, emptyFolders, _, err := GetFilesInfo([]string{"myproj"}, true /*zipfolder*/, true /*ignoreGit*/, []string{"node_modules", ".venv"})
 	if err != nil {
 		t.Fatalf("GetFilesInfo: %v", err)
 	}
 	if len(filesInfo) != 1 {
 		t.Fatalf("expected 1 FileInfo (the zip), got %d", len(filesInfo))
 	}
+	assert.Zero(t, countSendFolders(filesInfo, emptyFolders))
 	zipName := filesInfo[0].Name
 	defer os.Remove(zipName)
 
@@ -1437,6 +1438,43 @@ func TestGetFilesInfoExactFileExclusion(t *testing.T) {
 		if !got[want] {
 			t.Errorf("expected %q to be returned; got %v", want, got)
 		}
+	}
+}
+
+func TestCountSendFoldersMatchesFolderWalk(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"top/a/b/c.txt", "top/d.txt", "loose.txt"} {
+		assert.NoError(t, os.MkdirAll(filepath.Join(root, filepath.Dir(name)), 0o755))
+		assert.NoError(t, os.WriteFile(filepath.Join(root, name), []byte("x"), 0o600))
+	}
+	assert.NoError(t, os.MkdirAll(filepath.Join(root, "top", "a", "empty"), 0o755))
+	t.Chdir(root)
+
+	files, emptyFolders, walked, err := GetFilesInfo([]string{"top", "loose.txt"}, false, false, nil)
+	assert.NoError(t, err)
+	assert.Equal(t, 4, walked)
+	assert.Equal(t, walked, countSendFolders(files, emptyFolders))
+}
+
+func TestCountSendFolders(t *testing.T) {
+	loose := FileInfo{FolderRemote: "./", Name: "loose.txt"}
+	nested := FileInfo{FolderRemote: "top/a/b/", Name: "file.txt"}
+	empty := FileInfo{FolderRemote: "top/a/empty/"}
+	for _, tt := range []struct {
+		name           string
+		files, folders []FileInfo
+		want           int
+	}{
+		{"nothing", nil, nil, 0},
+		{"loose file", []FileInfo{loose}, nil, 0},
+		{"roots", []FileInfo{{FolderRemote: "."}, {FolderRemote: "/"}, {}}, nil, 0},
+		{"shared ancestors", []FileInfo{loose, nested, {FolderRemote: "top/a/b"}}, []FileInfo{empty}, 4},
+		{"nested file excluded", []FileInfo{loose}, []FileInfo{empty}, 3},
+		{"empty folder excluded", []FileInfo{nested}, nil, 3},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, countSendFolders(tt.files, tt.folders))
+		})
 	}
 }
 
@@ -1678,6 +1716,45 @@ func TestGetFilesInfoGitIgnoreDirectoryPatterns(t *testing.T) {
 	assert.NotContains(t, got, "dist/app.js")
 	assert.Contains(t, got, "./main.go")
 	assert.Contains(t, got, "lib/dist/keep.js")
+}
+
+// TestGetFilesInfoGitIgnoredTopLevelFolder checks that `croc send --git --zip *`
+// leaves out an ignored folder, as without --zip, instead of zipping it.
+func TestGetFilesInfoGitIgnoredTopLevelFolder(t *testing.T) {
+	for _, zipfolder := range []bool{false, true} {
+		t.Run(fmt.Sprintf("zip=%v", zipfolder), func(t *testing.T) {
+			src := t.TempDir()
+			for _, rel := range []string{"main.go", "node_modules/pkg/index.js", "web/app.js"} {
+				p := filepath.Join(src, filepath.FromSlash(rel))
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatalf("mkdir: %v", err)
+				}
+				if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+					t.Fatalf("write %s: %v", rel, err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(src, ".gitignore"), []byte("node_modules/\n"), 0o644); err != nil {
+				t.Fatalf("write .gitignore: %v", err)
+			}
+			t.Chdir(src)
+
+			filesInfo, _, _, err := GetFilesInfo([]string{"*"}, zipfolder, true, nil)
+			if err != nil {
+				t.Fatalf("GetFilesInfo: %v", err)
+			}
+			var got []string
+			for _, fi := range filesInfo {
+				got = append(got, fi.Name)
+			}
+			slices.Sort(got)
+			want := []string{".gitignore", "app.js", "main.go"}
+			if zipfolder {
+				want = []string{".gitignore", "main.go", "web.zip"}
+			}
+			assert.Equal(t, want, got)
+			assert.NoFileExists(t, filepath.Join(src, "node_modules.zip"))
+		})
+	}
 }
 
 // TestIsChild guards the gitignore walk helper. A directory or file whose

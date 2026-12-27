@@ -15,7 +15,7 @@ import (
 	"github.com/schollz/croc/v11/src/receivefs"
 )
 
-func captureDirectSymlinkWarnings(t *testing.T, run func() error) (string, error) {
+func captureStderr(t *testing.T, run func() error) (string, error) {
 	t.Helper()
 	file, err := os.CreateTemp(t.TempDir(), "stderr")
 	if err != nil {
@@ -47,11 +47,11 @@ func TestSymlinkSendFiltering(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		files = append(files, FileInfo{Name: entry.name, FolderSource: directory, FolderRemote: ".", Mode: info.Mode(), Size: info.Size(), ModTime: info.ModTime()})
+		files = append(files, FileInfo{Name: entry.name, FolderSource: directory, FolderRemote: "top/" + entry.name + "/", Mode: info.Mode(), Size: info.Size(), ModTime: info.ModTime()})
 	}
 	files = append(files, progressiveTestFile(t, directory, "regular", []byte("data")))
 	var selected []FileInfo
-	output, err := captureDirectSymlinkWarnings(t, func() error {
+	output, err := captureStderr(t, func() error {
 		var skipped int
 		var err error
 		selected, skipped, err = prepareSendSymlinks(context.Background(), files)
@@ -65,6 +65,9 @@ func TestSymlinkSendFiltering(t *testing.T) {
 	}
 	if len(selected) != 2 || selected[0].Name != "relative" || selected[0].Symlink != "missing" || selected[1].Name != "regular" {
 		t.Fatalf("selected: %+v", selected)
+	}
+	if got := countSendFolders(selected, nil); got != 2 {
+		t.Fatalf("got %d folders, want only top and top/relative", got)
 	}
 	if strings.Count(output, "Warning: skipping symlink") != 1 || !strings.Contains(output, strconv.Quote(filepath.FromSlash("/etc/hosts"))) {
 		t.Fatalf("warnings: %q", output)
@@ -97,7 +100,7 @@ func TestSymlinkSendAllSkipped(t *testing.T) {
 	}
 	client := progressiveTestClient(defaultHashAlgorithm)
 	client.Options.Quiet = true
-	output, err := captureDirectSymlinkWarnings(t, func() error {
+	output, err := captureStderr(t, func() error {
 		return client.Send([]FileInfo{{Name: "link", FolderRemote: ".", FolderSource: directory, Mode: info.Mode()}}, nil, 0)
 	})
 	if err != nil {
@@ -140,7 +143,7 @@ func TestSymlinkReceiveSkipScheduling(t *testing.T) {
 					client.bundles.manifest = true
 					client.bundles.peerLimits = bundle.NativeLimits()
 				}
-				output, err := captureDirectSymlinkWarnings(t, func() error {
+				output, err := captureStderr(t, func() error {
 					client.warnSkippedSymlinks()
 					// A repeated/reconnected manifest must not warn again.
 					client.FilesToTransfer, _, err = validateReceiveMetadata(offered, nil)
@@ -148,7 +151,7 @@ func TestSymlinkReceiveSkipScheduling(t *testing.T) {
 						return err
 					}
 					client.warnSkippedSymlinks()
-					if err = client.restoreBundleDestinations(); err != nil {
+					if err = client.beginReceiveManifest(); err != nil {
 						return err
 					}
 					return client.updateIfRecipientHasFileInfo()
@@ -277,7 +280,7 @@ func TestMarkedArchiveSymlinkCreationFailureRetainsArchive(t *testing.T) {
 }
 
 func TestSymlinkQuietClientKeepsWarnings(t *testing.T) {
-	output, err := captureDirectSymlinkWarnings(t, func() error {
+	output, err := captureStderr(t, func() error {
 		before := os.Stderr
 		client, err := New(Options{IsSender: true, Quiet: true, SharedSecret: "1234-quiet-link-test"})
 		defer func() {

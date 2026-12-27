@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -54,6 +53,9 @@ type App struct {
 	categories CommandCategories
 	// An action to execute when the shell completion flag is set
 	BashComplete BashCompleteFunc
+	// OnParsed runs once with the selected command's flags (or the app's
+	// flags for a top-level action), before help or normal command output.
+	OnParsed func(*Context)
 	// An action to execute before any subcommands are run, but after the context is ready
 	// If a non-nil error is returned, no subcommands are run
 	Before BeforeFunc
@@ -64,7 +66,7 @@ type App struct {
 	Action ActionFunc
 	// Execute this function if the proper command cannot be found
 	CommandNotFound CommandNotFoundFunc
-	// Execute this function if an usage error occurs
+	// Execute this function if a usage error occurs
 	OnUsageError OnUsageErrorFunc
 	// Compilation date
 	Compiled time.Time
@@ -88,10 +90,6 @@ type App struct {
 	// cli.go uses text/template to render templates. You can
 	// render custom help text by setting this variable.
 	CustomAppHelpTemplate string
-	// Boolean to enable short-option handling so user can combine several
-	// single-character bool arguments into one
-	// i.e. foobar -o -v -> foobar -ov
-	UseShortOptionHandling bool
 
 	didSetup bool
 }
@@ -203,14 +201,6 @@ func (a *App) Setup() {
 	}
 }
 
-func (a *App) newFlagSet() (*flag.FlagSet, error) {
-	return flagSet(a.Name, a.Flags)
-}
-
-func (a *App) useShortOptionHandling() bool {
-	return a.UseShortOptionHandling
-}
-
 // Run is the entry point to the cli app. Parses the arguments slice and routes
 // to the proper flag/args combination
 func (a *App) Run(arguments []string) (err error) {
@@ -231,12 +221,12 @@ func (a *App) RunContext(ctx context.Context, arguments []string) (err error) {
 	// always appends the completion flag at the end of the command
 	shellComplete, arguments := checkShellCompleteFlag(a, arguments)
 
-	set, err := a.newFlagSet()
+	set, err := flagSet(a.Name, a.Flags)
 	if err != nil {
 		return err
 	}
 
-	err = parseIter(set, a, arguments[1:], shellComplete)
+	err = parseArgs(set, arguments[1:], shellComplete)
 	nerr := normalizeFlags(a.Flags, set)
 	context := NewContext(a, set, &Context{Context: ctx})
 	if nerr != nil {
@@ -261,12 +251,17 @@ func (a *App) RunContext(ctx context.Context, arguments []string) (err error) {
 		return err
 	}
 
-	if !a.HideHelp && checkHelp(context) {
+	showHelp := !a.HideHelp && checkHelp(context)
+	showVersion := !a.HideVersion && checkVersion(context)
+	if a.OnParsed != nil && !showVersion && (showHelp || a.Command(context.Args().First()) == nil) {
+		a.OnParsed(context)
+	}
+	if showHelp {
 		_ = ShowAppHelp(context)
 		return nil
 	}
 
-	if !a.HideVersion && checkVersion(context) {
+	if showVersion {
 		ShowVersion(context)
 		return nil
 	}
@@ -345,12 +340,12 @@ func (a *App) RunAsSubcommand(ctx *Context) (err error) {
 	}
 	a.Commands = newCmds
 
-	set, err := a.newFlagSet()
+	set, err := flagSet(a.Name, a.Flags)
 	if err != nil {
 		return err
 	}
 
-	err = parseIter(set, a, ctx.Args().Tail(), ctx.shellComplete)
+	err = parseArgs(set, ctx.Args().Tail(), ctx.shellComplete)
 	nerr := normalizeFlags(a.Flags, set)
 	context := NewContext(a, set, ctx)
 

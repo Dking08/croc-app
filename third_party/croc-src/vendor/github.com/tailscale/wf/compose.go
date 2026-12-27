@@ -302,6 +302,9 @@ func toValue0(a *arena, v interface{}, ftype reflect.Type) (typ dataType, val ui
 		if !ok {
 			return mapErr()
 		}
+		if s == nil {
+			return 0, 0, errors.New("nil SID")
+		}
 		sidLen := windows.GetLengthSid(s)
 		p := a.Alloc(uintptr(sidLen))
 		if err := windows.CopySid(sidLen, (*windows.SID)(p), s); err != nil {
@@ -370,6 +373,9 @@ func toValue0(a *arena, v interface{}, ftype reflect.Type) (typ dataType, val ui
 		if !ok {
 			return mapErr()
 		}
+		if sd == nil {
+			return 0, 0, errors.New("nil security descriptor")
+		}
 		csd, err := toSecurityDescriptor(a, sd)
 		if err != nil {
 			return 0, 0, err
@@ -381,7 +387,7 @@ func toValue0(a *arena, v interface{}, ftype reflect.Type) (typ dataType, val ui
 		// https://docs.microsoft.com/en-us/windows/win32/api/fwptypes/ns-fwptypes-fwp_condition_value0
 		p := a.Alloc(unsafe.Sizeof(fwpByteBlob{}))
 		*(*fwpByteBlob)(p) = fwpByteBlob{
-			Size: uint32(sd.Length()),
+			Size: uint32(csd.Length()),
 			Data: (*uint8)(unsafe.Pointer(csd)),
 		}
 		typ = dataTypeSecurityDescriptor
@@ -526,11 +532,17 @@ func toFwpV6AddrAndMask(a *arena, pfx netip.Prefix) *fwpV6AddrAndMask {
 	return ret
 }
 
-// toSecurityDescriptor returns an arena-allocated copy of s.
+// toSecurityDescriptor returns an arena-allocated self-relative copy of s.
 func toSecurityDescriptor(a *arena, s *windows.SECURITY_DESCRIPTOR) (*windows.SECURITY_DESCRIPTOR, error) {
-	s, err := s.ToSelfRelative()
+	control, _, err := s.Control()
 	if err != nil {
 		return nil, err
+	}
+	if control&windows.SE_SELF_RELATIVE == 0 {
+		s, err = s.ToSelfRelative()
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	sl := s.Length()
