@@ -38,6 +38,14 @@ func (f *DefaultFileOpts) Build(logPattern string) string {
 // OpenFile opens a log file using the specified flags. It uses `opts` to
 // construct the log file path based on the given `logPattern`.
 func OpenFile(logPattern string, flags int, opts FileOpts) (*os.File, error) {
+	return OpenFileWith(logPattern, opts, func(logPath string, perm os.FileMode) (*os.File, error) {
+		return os.OpenFile(logPath, flags, perm)
+	})
+}
+
+// OpenFileWith is like OpenFile, but it calls `open` with the expanded path and
+// mode 0644 instead of os.OpenFile.
+func OpenFileWith(logPattern string, opts FileOpts, open func(logPath string, perm os.FileMode) (*os.File, error)) (*os.File, error) {
 	if len(logPattern) == 0 {
 		return nil, nil
 	}
@@ -48,13 +56,12 @@ func OpenFile(logPattern string, flags int, opts FileOpts) (*os.File, error) {
 	// Create parent directory if it doesn't exist.
 	dir := filepath.Dir(logPath)
 	if err := os.MkdirAll(dir, 0755); err != nil {
-		return nil, fmt.Errorf("error creating dir %q: %v", dir, err)
+		return nil, fmt.Errorf("error creating dir %q: %w", dir, err)
 	}
 
-	// Open file with the specified flags.
-	f, err := os.OpenFile(logPath, flags, 0644)
+	f, err := open(logPath, 0644)
 	if err != nil {
-		return nil, fmt.Errorf("error opening file %q: %v", logPath, err)
+		return nil, fmt.Errorf("error opening file %q: %w", logPath, err)
 	}
 	return f, nil
 }

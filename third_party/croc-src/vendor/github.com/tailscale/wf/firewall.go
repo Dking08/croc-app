@@ -94,6 +94,57 @@ func (s *Session) Close() error {
 	return err
 }
 
+// Transaction is a transaction in progress in a [Session].
+type Transaction struct {
+	s    *Session
+	done bool // whether it was committed or aborted
+}
+
+// BeginTransaction begins a read/write transaction in the session.
+// The changes made through the session from then on take effect together
+// when the transaction is committed, and are discarded when it is aborted
+// or the session is closed. Typical use is:
+//
+//	tx, err := s.BeginTransaction()
+//	if err != nil {
+//		return err
+//	}
+//	defer tx.Abort()
+//	// Add and delete rules with s.
+//	return tx.Commit()
+//
+// A session can have only one transaction in progress.
+// BeginTransaction waits for other sessions' transactions to end
+// for up to [Options.TransactionStartTimeout].
+func (s *Session) BeginTransaction() (*Transaction, error) {
+	if err := fwpmTransactionBegin0(s.handle, 0); err != nil {
+		return nil, err
+	}
+	return &Transaction{s: s}, nil
+}
+
+// Commit commits the transaction.
+func (tx *Transaction) Commit() error {
+	if tx.done {
+		return errors.New("transaction is already committed or aborted")
+	}
+	if err := fwpmTransactionCommit0(tx.s.handle); err != nil {
+		return err
+	}
+	tx.done = true
+	return nil
+}
+
+// Abort discards the changes made in the transaction.
+// It does nothing if the transaction is already committed or aborted.
+func (tx *Transaction) Abort() error {
+	if tx.done {
+		return nil
+	}
+	tx.done = true
+	return fwpmTransactionAbort0(tx.s.handle)
+}
+
 // LayerID identifies a WFP layer.
 type LayerID windows.GUID
 
@@ -680,9 +731,11 @@ func (s *Session) getRulePage(enum windows.Handle) ([]*Rule, error) {
 	return fromFilter0(array, num, s.layerTypes)
 }
 
+// AddRule creates a new rule and sets r.KernelID
+// to the kernel ID assigned to it.
 func (s *Session) AddRule(r *Rule) error {
 	if r.ID.IsZero() {
-		return errors.New("Provider.ID cannot be zero")
+		return errors.New("Rule.ID cannot be zero")
 	}
 
 	var a arena
@@ -695,6 +748,7 @@ func (s *Session) AddRule(r *Rule) error {
 	if err := fwpmFilterAdd0(s.handle, f, nil, &f.FilterID); err != nil {
 		return err
 	}
+	r.KernelID = f.FilterID
 
 	return nil
 }
@@ -728,30 +782,34 @@ func (s *Session) DropEvents() ([]*DropEvent, error) {
 	var ret []*DropEvent
 
 	for {
-		events, err := s.getEventPage(enum)
+		events, done, err := s.getEventPage(enum)
 		if err != nil {
 			return nil, err
 		}
-		if len(events) == 0 {
+		if done {
 			return ret, nil
 		}
 		ret = append(ret, events...)
 	}
 }
 
-func (s *Session) getEventPage(enum windows.Handle) ([]*DropEvent, error) {
+// getEventPage returns the drop events in the next page of enum.
+// It reports done when there are no more pages. A page that is not
+// the last one may have no drop events.
+func (s *Session) getEventPage(enum windows.Handle) (events []*DropEvent, done bool, err error) {
 	const pageSize = 100
 	var (
 		array **fwpmNetEvent1
 		num   uint32
 	)
 	if err := fwpmNetEventEnum1(s.handle, enum, pageSize, &array, &num); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if num == 0 {
-		return nil, nil
+		return nil, true, nil
 	}
 	defer fwpmFreeMemory0((*struct{})(unsafe.Pointer(&array)))
 
-	return fromNetEvent1(array, num)
+	events, err = fromNetEvent1(array, num)
+	return events, false, err
 }
