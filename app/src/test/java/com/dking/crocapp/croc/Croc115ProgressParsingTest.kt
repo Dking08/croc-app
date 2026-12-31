@@ -425,4 +425,34 @@ class Croc115ProgressParsingTest {
         assertEquals(500L, batches[1].totalSize)
         assertEquals(1, batches[2].items.size)
     }
+
+    @Test
+    fun testStartupBannerWithPercent_doesNotTriggerProgressFallback() {
+        val border = "+------------------------------------------------------------------+"
+        val donationLine = "| Donations have covered 80% of the \$320/month server costs.       |"
+        val coloredLine = "\u001B[35m|\u001B[0m Donations have covered 80% of the \$320/month server costs. \u001B[35m|\u001B[0m"
+        val prosePercent = "Retry expected to be 50% faster"
+        val realProgress = "file.bin  45% |█████████           | (45/100 MB, 10 MB/s)"
+
+        assertTrue(CrocProcess.isBannerBoxLine(border))
+        assertTrue(CrocProcess.isBannerBoxLine(donationLine))
+        assertTrue(CrocProcess.isBannerBoxLine(coloredLine))
+        assertFalse(CrocProcess.isFallbackProgressLine(border))
+        assertFalse(CrocProcess.isFallbackProgressLine(donationLine))
+        assertFalse(CrocProcess.isFallbackProgressLine(coloredLine))
+        assertFalse(CrocProcess.isFallbackProgressLine(prosePercent))
+        assertFalse(CrocProcess.isBannerBoxLine(realProgress))
+        assertTrue(CrocProcess.isFallbackProgressLine(realProgress))
+    }
+
+    @Test
+    fun testFormatTransferDuration() {
+        assertEquals("< 1s", CrocTransferState.formatDuration(0L))
+        assertEquals("< 1s", CrocTransferState.formatDuration(850L))
+        assertEquals("4s", CrocTransferState.formatDuration(4_200L))
+        assertEquals("1m", CrocTransferState.formatDuration(60_000L))
+        assertEquals("1m 12s", CrocTransferState.formatDuration(72_000L))
+        assertEquals("1h", CrocTransferState.formatDuration(3_600_000L))
+        assertEquals("1h 5m", CrocTransferState.formatDuration(3_900_000L))
+    }
 }

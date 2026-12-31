@@ -66,11 +66,12 @@
     <string name="quick_sub_waiting_receive">सक्रिय कोड से कनेक्ट करके सीधे Downloads में सहेज रहा है।</string>
     <string name="quick_sub_transferring_send">%1$s अभी भेजा जा रहा है।</string>
     <string name="quick_sub_transferring_receive">आने वाला डेटा Downloads के लिए लिखा और तैयार हो रहा है।</string>
-    <string name="quick_sub_completed_send_one">%1$d आइटम सफलतापूर्वक शेयर हुआ।</string>
-    <string name="quick_sub_completed_send_many">%1$d आइटम सफलतापूर्वक शेयर हुए।</string>
-    <string name="quick_sub_completed_receive_text">टेक्स्ट नीचे तैयार है।</string>
-    <string name="quick_sub_completed_receive_one">%1$d आइटम आपके लिए सहेजा गया।</string>
-    <string name="quick_sub_completed_receive_many">%1$d आइटम आपके लिए सहेजे गए।</string>
+    <string name="quick_sub_completed_send_text">%1$s में टेक्स्ट शेयर हुआ</string>
+    <string name="quick_sub_completed_send_one">%1$d फ़ाइल %2$s में शेयर हुई</string>
+    <string name="quick_sub_completed_send_many">%1$d फ़ाइलें %2$s में शेयर हुईं</string>
+    <string name="quick_sub_completed_receive_text">%1$s में टेक्स्ट प्राप्त हुआ</string>
+    <string name="quick_sub_completed_receive_one">%1$d फ़ाइल %2$s में प्राप्त हुई</string>
+    <string name="quick_sub_completed_receive_many">%1$d फ़ाइलें %2$s में प्राप्त हुईं</string>
     <string name="quick_sub_error_send">शेयर पूरा होने से पहले रुक गया।</string>
     <string name="quick_sub_error_receive">प्राप्ति पूरी होने से पहले रुक गई।</string>
     <string name="quick_sub_cancelled">जब चाहें नया ट्रांसफ़र शुरू करें।</string>
@@ -221,7 +222,7 @@
     <string name="settings_about">के बारे में</string>
     <string name="settings_app_version">ऐप वर्शन</string>
     <string name="settings_croc_version">Croc वर्शन</string>
-    <string name="settings_croc_version_value">v11.7.2</string>
+    <string name="settings_croc_version_value">v11.7.5</string>
     <string name="settings_developer">डेवलपर</string>
     <string name="settings_developer_value">Dking</string>
     <!-- ════ Setup / Binary ════ -->
@@ -268,7 +269,7 @@
     <string name="settings_about_label">के बारे में</string>
     <string name="settings_app_version_label">ऐप वर्शन</string>
     <string name="settings_croc_version_label">croc वर्शन</string>
-    <string name="settings_croc_version_val">v11.7.2</string>
+    <string name="settings_croc_version_val">v11.7.5</string>
     <string name="settings_built_with">❤️ के साथ Dastageer द्वारा बनाया गया</string>
     <string name="settings_croc_github">github.com/schollz/croc</string>
     <string name="settings_language">भाषा</string>

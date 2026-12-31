@@ -720,7 +720,7 @@ private fun TransferStatusSection(
                     fontWeight = FontWeight.ExtraBold,
                     color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                 )
-                if (!isTransferring) {
+                if (!isTransferring && !isCompleted) {
                     Text(
                         text = quickTransferSubtitle(state, isSending = isSending),
                         style = MaterialTheme.typography.bodyMedium,
@@ -983,10 +983,16 @@ private fun TransferStatusSection(
                         val doneState = state as? CrocTransferState.Completed
                         if (doneState != null) {
                             val fileCount = if (!isSending && receivedFiles.isNotEmpty()) receivedFiles.size else doneState.fileCount
+                            val completedHeadline = quickTransferSubtitle(
+                                doneState.copy(totalFileCount = fileCount),
+                                isSending = isSending,
+                                isClipboard = lastAction == "clipboard"
+                            )
+                            val sizeText = formatBytes(doneState.totalBytes)
                             val summaryDetail = when {
-                                isSending -> "${doneState.fileCount} item${if (doneState.fileCount == 1) "" else "s"} • ${formatBytes(doneState.totalBytes)}"
-                                doneState.receivedText != null -> "Text payload • ${formatBytes(doneState.totalBytes)}"
-                                else -> "$fileCount file${if (fileCount == 1) "" else "s"} • ${formatBytes(doneState.totalBytes)} • $shortFolder"
+                                isSending -> sizeText
+                                doneState.receivedText != null -> sizeText
+                                else -> "$sizeText • $shortFolder"
                             }
 
                             Column(
@@ -1005,7 +1011,7 @@ private fun TransferStatusSection(
                                         verticalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
                                         QuickCompletedBanner(
-                                            title = quickTransferTitle(state, isSending = isSending),
+                                            title = completedHeadline,
                                             detail = summaryDetail,
                                             accentColor = accentColor,
                                             accentContainer = accentContainer,
@@ -1216,9 +1222,11 @@ private fun QuickCompletedBanner(
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = detail,
@@ -1707,7 +1715,11 @@ private fun quickTransferTitle(state: CrocTransferState, isSending: Boolean): St
 }
 
 @Composable
-private fun quickTransferSubtitle(state: CrocTransferState, isSending: Boolean): String {
+private fun quickTransferSubtitle(
+    state: CrocTransferState,
+    isSending: Boolean,
+    isClipboard: Boolean = false
+): String {
     return when (state) {
         is CrocTransferState.Preparing -> stringResource(R.string.quick_sub_preparing)
         is CrocTransferState.WaitingForPeer -> {
@@ -1719,14 +1731,18 @@ private fun quickTransferSubtitle(state: CrocTransferState, isSending: Boolean):
             else stringResource(R.string.quick_sub_transferring_receive)
         }
         is CrocTransferState.Completed -> {
+            val durationText = CrocTransferState.formatDuration(state.durationMs)
             if (isSending) {
-                if (state.fileCount == 1) stringResource(R.string.quick_sub_completed_send_one, state.fileCount)
-                else stringResource(R.string.quick_sub_completed_send_many, state.fileCount)
+                when {
+                    isClipboard -> stringResource(R.string.quick_sub_completed_send_text, durationText)
+                    state.fileCount == 1 -> stringResource(R.string.quick_sub_completed_send_one, state.fileCount, durationText)
+                    else -> stringResource(R.string.quick_sub_completed_send_many, state.fileCount, durationText)
+                }
             } else if (state.receivedText != null) {
-                stringResource(R.string.quick_sub_completed_receive_text)
+                stringResource(R.string.quick_sub_completed_receive_text, durationText)
             } else {
-                if (state.fileCount == 1) stringResource(R.string.quick_sub_completed_receive_one, state.fileCount)
-                else stringResource(R.string.quick_sub_completed_receive_many, state.fileCount)
+                if (state.fileCount == 1) stringResource(R.string.quick_sub_completed_receive_one, state.fileCount, durationText)
+                else stringResource(R.string.quick_sub_completed_receive_many, state.fileCount, durationText)
             }
         }
         is CrocTransferState.LegacyFallbackAvailable -> stringResource(R.string.transfer_legacy_fallback_desc)

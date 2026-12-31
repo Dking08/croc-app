@@ -107,7 +107,7 @@ fun registerCrocBuildTask(
 
 val buildCrocAndroidArm64 = registerCrocBuildTask(
     taskName = "buildCrocAndroidArm64",
-    taskDescription = "Build croc v11.7.2 for Android arm64 from vendored source.",
+    taskDescription = "Build croc v11.7.5 for Android arm64 from vendored source.",
     sourceDir = crocSourceDir,
     outputDir = crocArm64OutputDir,
     outputFile = crocArm64OutputFile,
@@ -130,7 +130,7 @@ val buildCrocLegacyAndroidArm64 = registerCrocBuildTask(
 // Go requires cgo for GOOS=android/arm, so armv7 uses a static Linux ARMv7 binary (CGO_ENABLED=0).
 val buildCrocAndroidArmv7 = registerCrocBuildTask(
     taskName = "buildCrocAndroidArmv7",
-    taskDescription = "Build croc v11.7.2 for Android armeabi-v7a from vendored source.",
+    taskDescription = "Build croc v11.7.5 for Android armeabi-v7a from vendored source.",
     sourceDir = crocSourceDir,
     outputDir = crocArmv7OutputDir,
     outputFile = crocArmv7OutputFile,
@@ -167,8 +167,8 @@ android {
         applicationId = "com.dking.crocapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "6.7.0"
+        versionCode = 13
+        versionName = "6.7.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

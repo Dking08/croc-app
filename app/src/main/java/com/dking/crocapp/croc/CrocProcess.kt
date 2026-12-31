@@ -2,9 +2,12 @@ package com.dking.crocapp.croc
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.os.SystemClock
 import android.util.Log
 import com.dking.crocapp.R
 import com.dking.crocapp.data.preferences.UserPreferencesRepository
+import com.dking.crocapp.service.TransferService
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,6 +70,23 @@ class CrocProcess(
         internal val progressLineRegex = Regex("""^\s*(?:(\d+)/(\d+)\s+)?(.+?)\s+(\d+)%\s*\|.*?\|\s*\((.+?)\)\s*(?:(\d+)/(\d+))?""")
         internal val speedRegex = Regex("""(\d+(?:\.\d+)?)\s*([kKmMgGtT]?[bB])/s""")
         internal val etaBracketRegex = Regex("""\[[^:\]]*:([^\]]+)\]""")
+        private val ansiEscapeRegex = Regex("""\u001B\[[0-9;]*[A-Za-z]""")
+        internal val bannerBorderRegex = Regex("""^\+-{3,}\+$""")
+
+        internal fun stripAnsi(line: String): String = ansiEscapeRegex.replace(line, "")
+
+        internal fun isBannerBoxLine(line: String): Boolean {
+            val trimmed = stripAnsi(line).trim()
+            return bannerBorderRegex.matches(trimmed) ||
+                (trimmed.startsWith("|") && trimmed.endsWith("|") && trimmed.length >= 2)
+        }
+
+        internal fun isFallbackProgressLine(line: String): Boolean {
+            if (line.contains("Hashing")) return false
+            if (isBannerBoxLine(line)) return false
+            if ('|' !in line) return false
+            return Regex("""(\d+)%""").containsMatchIn(line)
+        }
 
         internal fun parseSpeedBytesPerSec(text: String): Long {
             val match = speedRegex.find(text) ?: return 0L
@@ -200,6 +220,7 @@ class CrocProcess(
     }
 
     private var currentProcess: Process? = null
+    private val serviceTransferId = "transfer-${UUID.randomUUID()}"
 
     internal data class ProcessResult(
         val exitCode: Int,
@@ -217,7 +238,8 @@ class CrocProcess(
         val storeId: String = "",
         val storeExpiresAt: Long = 0L,
         val storeRawExpiration: String = "",
-        val storeDownloadsLimit: Int = 0
+        val storeDownloadsLimit: Int = 0,
+        val durationMs: Long = 0L
     )
 
     private val homeDir: File
@@ -654,6 +676,42 @@ class CrocProcess(
         engine: CrocEngine,
         initialFileNames: List<String> = emptyList()
     ) {
+        val isSending = opName.startsWith("Send")
+        TransferService.startTransfer(
+            context = context,
+            transferId = serviceTransferId,
+            isSending = isSending,
+            text = if (isSending) "Preparing transfer…" else "Connecting to sender…",
+            onCancel = { cancel() }
+        )
+        try {
+            executeWithDnsFallbackInternal(
+                baseCommand = baseCommand,
+                workDir = workDir,
+                waitingState = waitingState,
+                extraEnv = extraEnv,
+                prefs = prefs,
+                opName = opName,
+                code = code,
+                engine = engine,
+                initialFileNames = initialFileNames
+            )
+        } finally {
+            TransferService.stopTransfer(context, serviceTransferId)
+        }
+    }
+
+    private suspend fun executeWithDnsFallbackInternal(
+        baseCommand: MutableList<String>,
+        workDir: File,
+        waitingState: CrocTransferState,
+        extraEnv: Map<String, String>,
+        prefs: UserPreferencesRepository.CrocPreferences,
+        opName: String,
+        code: String?,
+        engine: CrocEngine,
+        initialFileNames: List<String> = emptyList()
+    ) {
         val currentCommand = baseCommand.toMutableList()
         var currentEnv = extraEnv
         var currentWaitingState = waitingState
@@ -784,13 +842,32 @@ class CrocProcess(
                     rawExpirationText = effectiveRawExpiration,
                     downloadsLimit = effectiveDownloads
                 )
+                val count = finalResult.fileNames.size.coerceAtLeast(1)
+                TransferService.notifyCompleteIfBackground(
+                    context = context,
+                    title = "Store upload complete",
+                    text = "$count item${if (count == 1) "" else "s"} encrypted and uploaded"
+                )
             } else {
+                val totalCount = finalResult.totalFileCount.coerceAtLeast(finalResult.fileNames.size)
                 _state.value = CrocTransferState.Completed(
                     fileNames = finalResult.fileNames,
                     totalBytes = finalResult.totalBytes,
                     peerIp = finalResult.peerIp,
-                    totalFileCount = finalResult.totalFileCount.coerceAtLeast(finalResult.fileNames.size),
-                    receivedText = finalResult.receivedText
+                    totalFileCount = totalCount,
+                    receivedText = finalResult.receivedText,
+                    durationMs = finalResult.durationMs
+                )
+                val isSend = opName.startsWith("Send")
+                TransferService.notifyCompleteIfBackground(
+                    context = context,
+                    title = if (isSend) "Transfer sent" else "Transfer received",
+                    text = if (finalResult.receivedText != null) {
+                        "Text message received"
+                    } else {
+                        val count = totalCount.coerceAtLeast(1)
+                        "$count file${if (count == 1) "" else "s"} ${if (isSend) "sent" else "saved"}"
+                    }
                 )
             }
         } else {
@@ -870,7 +947,7 @@ class CrocProcess(
         }
     }
 
-    private fun waitForExitCode(process: Process, timeoutMs: Long = 2_000): Int {
+    private fun waitForExitCode(process: Process, timeoutMs: Long = 15_000): Int {
         return try {
             if (process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
                 val exitCode = process.exitValue()
@@ -907,6 +984,9 @@ class CrocProcess(
         var nextIsCliToken = false
         var lastSpeedBytesPerSec = 0L
         var lastEtaSeconds = 0
+        var inStartupBanner = false
+        var peerConnectedAtMs = 0L
+        var transferStartedAtMs = 0L
 
         // Output patterns shared by the current and legacy engines.
         // Matches: "Sending (->1.2.3.4:9009)", "Receiving (<-1.2.3.4:9009)", or "Sending (10.0.0.1->1.2.3.4)"
@@ -930,6 +1010,16 @@ class CrocProcess(
                         if (currentProcess === process && _state.value is CrocTransferState.WaitingForPeer) {
                             _verificationPrompt.value = VerificationPrompt(words, process)
                         }
+                        continue
+                    }
+                }
+                if (!capturingText && peerIp.isBlank()) {
+                    val clean = stripAnsi(l).trim()
+                    if (bannerBorderRegex.matches(clean)) {
+                        inStartupBanner = !inStartupBanner
+                        continue
+                    }
+                    if (inStartupBanner || isBannerBoxLine(l)) {
                         continue
                     }
                 }
@@ -985,6 +1075,7 @@ class CrocProcess(
                     peerIpRegex.find(l)?.let { match ->
                         val rawIp = match.groupValues[1]
                         peerIp = if ('.' in rawIp && rawIp.count { it == ':' } == 1) rawIp.substringBefore(":") else rawIp
+                        if (peerConnectedAtMs == 0L) peerConnectedAtMs = SystemClock.elapsedRealtime()
                     }
                     // If this is a text transfer, start capturing text after the Receiving line
                     if (isTextTransfer && l.contains("Receiving")) {
@@ -1088,6 +1179,7 @@ class CrocProcess(
                             parseSize(transferred.toDouble(), transferredUnit.ifEmpty { unit }, unitBase = 1000L)
                         } ?: totalBytes * percent / 100
                         totalFilesFromProgress = totalFileNum?.coerceAtLeast(1) ?: 1
+                        if (transferStartedAtMs == 0L) transferStartedAtMs = SystemClock.elapsedRealtime()
                         _state.value = CrocTransferState.Transferring(
                             fileName = currentFileName,
                             currentFile = (currentFileNum ?: 1).coerceIn(1, totalFilesFromProgress),
@@ -1098,6 +1190,13 @@ class CrocProcess(
                             speedBytesPerSec = effectiveSpeed,
                             etaSeconds = parsedEta,
                             peerIp = peerIp
+                        )
+                        TransferService.updateTransfer(
+                            context = context,
+                            transferId = serviceTransferId,
+                            text = "${currentFileName.ifBlank { "Transferring" }} ($percent%)",
+                            progressPercent = percent,
+                            indeterminate = false
                         )
                         continue
                     }
@@ -1148,6 +1247,7 @@ class CrocProcess(
                         if (idx >= 0) idx + 1 else 1
                     }.coerceIn(1, effectiveTotalFiles)
 
+                    if (transferStartedAtMs == 0L) transferStartedAtMs = SystemClock.elapsedRealtime()
                     _state.value = CrocTransferState.Transferring(
                         fileName = currentFileName,
                         currentFile = effectiveCurrentFile,
@@ -1158,6 +1258,13 @@ class CrocProcess(
                         speedBytesPerSec = effectiveSpeed,
                         etaSeconds = parsedEta,
                         peerIp = peerIp
+                    )
+                    TransferService.updateTransfer(
+                        context = context,
+                        transferId = serviceTransferId,
+                        text = "${currentFileName.ifBlank { "Transferring" }} ($percent%)",
+                        progressPercent = percent,
+                        indeterminate = false
                     )
                     continue
                 }
@@ -1252,7 +1359,7 @@ class CrocProcess(
                 }
 
                 // Fallback: simple percent match for lines we didn't parse above
-                if (!l.contains("Hashing")) {
+                if (isFallbackProgressLine(l)) {
                     Regex("(\\d+)%").find(l)?.let { match ->
                         val percent = match.groupValues[1].toIntOrNull() ?: 0
                         val parsedSpeed = parseSpeedBytesPerSec(l)
@@ -1266,6 +1373,7 @@ class CrocProcess(
                             totalFilesFromProgress.coerceAtLeast(fileNames.size).coerceAtLeast(1)
                         }
                         val effectiveCurrentFile = (fileNames.indexOf(currentFileName) + 1).coerceIn(1, effectiveTotalFiles)
+                        if (transferStartedAtMs == 0L) transferStartedAtMs = SystemClock.elapsedRealtime()
                         _state.value = CrocTransferState.Transferring(
                             fileName = currentFileName,
                             currentFile = effectiveCurrentFile,
@@ -1277,11 +1385,24 @@ class CrocProcess(
                             etaSeconds = parsedEta,
                             peerIp = peerIp
                         )
+                        TransferService.updateTransfer(
+                            context = context,
+                            transferId = serviceTransferId,
+                            text = "${currentFileName.ifBlank { "Transferring" }} ($percent%)",
+                            progressPercent = percent,
+                            indeterminate = false
+                        )
                     }
                 }
             }
 
             val exitCode = waitForExitCode(process)
+            val measuredStart = transferStartedAtMs.takeIf { it > 0L } ?: peerConnectedAtMs
+            val durationMs = if (measuredStart > 0L) {
+                (SystemClock.elapsedRealtime() - measuredStart).coerceAtLeast(0L)
+            } else {
+                0L
+            }
             val receivedText = if (isTextTransfer && receivedTextLines.isNotEmpty()) {
                 receivedTextLines.joinToString("\n")
             } else null
@@ -1309,7 +1430,8 @@ class CrocProcess(
                 storeId = effectiveStoreId,
                 storeExpiresAt = 0L,
                 storeRawExpiration = storeRawExpiration,
-                storeDownloadsLimit = storeDownloadsLimit
+                storeDownloadsLimit = storeDownloadsLimit,
+                durationMs = durationMs
             )
         } catch (e: InterruptedIOException) {
             val exitCode = waitForExitCode(process)

@@ -66,11 +66,12 @@
     <string name="quick_sub_waiting_receive">使用目前密碼連線並直接儲存至下載目錄。</string>
     <string name="quick_sub_transferring_send">%1$s 正在傳輸中。</string>
     <string name="quick_sub_transferring_receive">正在寫入資料並準備儲存至下載目錄。</string>
-    <string name="quick_sub_completed_send_one">已成功分享 %1$d 個項目。</string>
-    <string name="quick_sub_completed_send_many">已成功分享 %1$d 個項目。</string>
-    <string name="quick_sub_completed_receive_text">文字內容已就緒，見下方。</string>
-    <string name="quick_sub_completed_receive_one">已為您儲存 %1$d 個項目。</string>
-    <string name="quick_sub_completed_receive_many">已為您儲存 %1$d 個項目。</string>
+    <string name="quick_sub_completed_send_text">已在 %1$s 內分享文字</string>
+    <string name="quick_sub_completed_send_one">已在 %2$s 內分享 %1$d 個檔案</string>
+    <string name="quick_sub_completed_send_many">已在 %2$s 內分享 %1$d 個檔案</string>
+    <string name="quick_sub_completed_receive_text">已在 %1$s 內接收文字</string>
+    <string name="quick_sub_completed_receive_one">已在 %2$s 內接收 %1$d 個檔案</string>
+    <string name="quick_sub_completed_receive_many">已在 %2$s 內接收 %1$d 個檔案</string>
     <string name="quick_sub_error_send">分享在完成前中斷了。</string>
     <string name="quick_sub_error_receive">接收在完成前中斷了。</string>
     <string name="quick_sub_cancelled">隨時可以開始新的傳輸。</string>
@@ -221,7 +222,7 @@
     <string name="settings_about">關於</string>
     <string name="settings_app_version">應用程式版本</string>
     <string name="settings_croc_version">Croc 版本</string>
-    <string name="settings_croc_version_value">v11.7.2</string>
+    <string name="settings_croc_version_value">v11.7.5</string>
     <string name="settings_developer">開發者</string>
     <string name="settings_developer_value">Dking</string>
     <!-- ════ Setup / Binary ════ -->
@@ -268,7 +269,7 @@
     <string name="settings_about_label">關於</string>
     <string name="settings_app_version_label">應用程式版本</string>
     <string name="settings_croc_version_label">croc 版本</string>
-    <string name="settings_croc_version_val">v11.7.2</string>
+    <string name="settings_croc_version_val">v11.7.5</string>
     <string name="settings_built_with">由 Dastageer 用 ❤️ 打造</string>
     <string name="settings_croc_github">github.com/schollz/croc</string>
     <string name="settings_language">語言</string>

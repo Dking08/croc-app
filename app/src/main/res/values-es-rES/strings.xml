@@ -66,11 +66,12 @@
     <string name="quick_sub_waiting_receive">Utilizando el código activo para conectar y guardar directamente en Descargas.</string>
     <string name="quick_sub_transferring_send">%1$s se está transfiriendo ahora mismo.</string>
     <string name="quick_sub_transferring_receive">Los datos entrantes están siendo escritos y preparados para Descargas.</string>
-    <string name="quick_sub_completed_send_one">%1$d elemento compartido con éxito.</string>
-    <string name="quick_sub_completed_send_many">%1$d elementos compartidos con éxito.</string>
-    <string name="quick_sub_completed_receive_text">El texto está listo a continuación.</string>
-    <string name="quick_sub_completed_receive_one">%1$d elemento guardado para ti.</string>
-    <string name="quick_sub_completed_receive_many">%1$d elementos guardados para ti.</string>
+    <string name="quick_sub_completed_send_text">Texto compartido en %1$s</string>
+    <string name="quick_sub_completed_send_one">%1$d archivo compartido en %2$s</string>
+    <string name="quick_sub_completed_send_many">%1$d archivos compartidos en %2$s</string>
+    <string name="quick_sub_completed_receive_text">Texto recibido en %1$s</string>
+    <string name="quick_sub_completed_receive_one">%1$d archivo recibido en %2$s</string>
+    <string name="quick_sub_completed_receive_many">%1$d archivos recibidos en %2$s</string>
     <string name="quick_sub_error_send">El envío se detuvo antes de completarse.</string>
     <string name="quick_sub_error_receive">La recepción se detuvo antes de completarse.</string>
     <string name="quick_sub_cancelled">Empezar otra transferencia cuando estés listo.</string>
@@ -221,7 +222,7 @@
     <string name="settings_about">Acerca de</string>
     <string name="settings_app_version">Versión de la aplicación</string>
     <string name="settings_croc_version">Versión de Croc</string>
-    <string name="settings_croc_version_value">v11.7.2</string>
+    <string name="settings_croc_version_value">v11.7.5</string>
     <string name="settings_developer">Desarrollador</string>
     <string name="settings_developer_value">Dking</string>
     <!-- ════ Setup / Binary ════ -->
@@ -268,7 +269,7 @@
     <string name="settings_about_label">Acerca de</string>
     <string name="settings_app_version_label">Versión de la aplicación</string>
     <string name="settings_croc_version_label">Versión de croc</string>
-    <string name="settings_croc_version_val">v11.7.2</string>
+    <string name="settings_croc_version_val">v11.7.5</string>
     <string name="settings_built_with">Construido con ❤️ por Dastageer</string>
     <string name="settings_croc_github">github.com/schollz/croc</string>
     <string name="settings_language">Idioma</string>

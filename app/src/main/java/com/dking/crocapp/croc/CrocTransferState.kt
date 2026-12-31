@@ -46,7 +46,8 @@ sealed class CrocTransferState {
         val totalBytes: Long,
         val peerIp: String = "",
         val totalFileCount: Int = 0,
-        val receivedText: String? = null
+        val receivedText: String? = null,
+        val durationMs: Long = 0L
     ) : CrocTransferState() {
         /** Actual number of files transferred. Prefers N/M from parser. */
         val fileCount: Int
@@ -55,6 +56,22 @@ sealed class CrocTransferState {
         /** True when this transfer was a text-only transfer */
         val isTextTransfer: Boolean
             get() = receivedText != null
+    }
+
+    companion object {
+        fun formatDuration(durationMs: Long): String {
+            if (durationMs < 1_000L) return "< 1s"
+            val totalSeconds = durationMs / 1_000L
+            if (totalSeconds < 60L) return "${totalSeconds}s"
+            val minutes = totalSeconds / 60L
+            val seconds = totalSeconds % 60L
+            if (minutes < 60L) {
+                return if (seconds == 0L) "${minutes}m" else "${minutes}m ${seconds}s"
+            }
+            val hours = minutes / 60L
+            val remainingMinutes = minutes % 60L
+            return if (remainingMinutes == 0L) "${hours}h" else "${hours}h ${remainingMinutes}m"
+        }
     }
 
     data class StoreCompleted(
