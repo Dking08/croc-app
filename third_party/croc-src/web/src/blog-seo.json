@@ -29,6 +29,36 @@
   },
   "posts": [
     {
+      "slug": "croc-v11-7-release-update",
+      "title": "croc v11.7 gets ready for post-quantum crypto",
+      "seoTitle": "croc v11.7 Gets Ready for Post-Quantum Crypto",
+      "kind": "update",
+      "description": "Experimental post-quantum key exchange, browser receive links in the CLI, and a relay directory that can change without a new release.",
+      "category": "Release notes",
+      "publishedAt": "2026-12-08",
+      "modifiedAt": "2026-12-08",
+      "wordCount": 479,
+      "readingMinutes": 3,
+      "relatedSlugs": [
+        "pake-step-by-step",
+        "browser-meets-terminal"
+      ],
+      "keywords": [
+        "croc v11.7",
+        "post-quantum key exchange",
+        "ML-KEM-1024",
+        "P-384",
+        "CPaceOQUAKE",
+        "encrypted file transfer",
+        "browser receive links",
+        "croc relay directory"
+      ],
+      "image": "/blog/images/croc-v11-7-release-update.webp",
+      "socialImage": "/blog/images/croc-v11-7-release-update.jpg",
+      "imageAlt": "Two interlocking teal and gold keys on an ivory background represent croc v11.7’s experimental hybrid key exchange.",
+      "thumbnailImage": "/blog/images/square/croc-v11-7-release-update.webp"
+    },
+    {
       "slug": "what-it-costs-to-run-croc",
       "title": "What it costs to keep croc running",
       "seoTitle": "What It Costs to Keep croc Running: Donations and Server Bills",
@@ -51,7 +81,8 @@
       ],
       "image": "/blog/images/what-it-costs-to-run-croc.webp",
       "socialImage": "/blog/images/what-it-costs-to-run-croc.jpg",
-      "imageAlt": "Croc donations of $2,567 compared with $2,814 in server costs, leaving a $247 shortfall."
+      "imageAlt": "Croc donations of $2,567 compared with $2,814 in server costs, leaving a $247 shortfall.",
+      "thumbnailImage": "/blog/images/square/what-it-costs-to-run-croc.webp"
     },
     {
       "slug": "croc-defaults-to-p384",
@@ -76,7 +107,8 @@
       ],
       "image": "/blog/images/croc-defaults-to-p384.webp",
       "socialImage": "/blog/images/croc-defaults-to-p384.jpg",
-      "imageAlt": "Two computers exchange messages and independently derive the same cryptographic key."
+      "imageAlt": "Two computers exchange messages and independently derive the same cryptographic key.",
+      "thumbnailImage": "/blog/images/square/croc-defaults-to-p384.webp"
     },
     {
       "slug": "croc-v11-6-release-update",
@@ -104,7 +136,8 @@
       ],
       "image": "/blog/images/croc-v11-6-release-update.webp",
       "socialImage": "/blog/images/croc-v11-6-release-update.jpg",
-      "imageAlt": "A browser window and a terminal exchange a file across a shared connection."
+      "imageAlt": "A browser window and a terminal exchange a file across a shared connection.",
+      "thumbnailImage": "/blog/images/square/croc-v11-6-release-update.webp"
     },
     {
       "slug": "why-croc-is-secure",
@@ -130,7 +163,8 @@
       ],
       "image": "/blog/images/why-croc-is-secure.webp",
       "socialImage": "/blog/images/why-croc-is-secure.jpg",
-      "imageAlt": "Two computers exchange messages and independently derive the same cryptographic key."
+      "imageAlt": "Two computers exchange messages and independently derive the same cryptographic key.",
+      "thumbnailImage": "/blog/images/square/why-croc-is-secure.webp"
     },
     {
       "slug": "croc-v11-5-release-update",
@@ -160,7 +194,8 @@
       ],
       "image": "/blog/images/croc-v11-5-release-update.webp",
       "socialImage": "/blog/images/croc-v11-5-release-update.jpg",
-      "imageAlt": "Three black-and-white panels show a version check, a verified standalone update, and a shared SSH terminal ending clearly in croc v11.5."
+      "imageAlt": "A teal download arrow enters a tray beside a gold verification checkmark on an ivory background.",
+      "thumbnailImage": "/blog/images/square/croc-v11-5-release-update.webp"
     },
     {
       "slug": "croc-v11-4-release-update",
@@ -189,7 +224,8 @@
       ],
       "image": "/blog/images/croc-v11-4-release-update.webp",
       "socialImage": "/blog/images/croc-v11-4-release-update.jpg",
-      "imageAlt": "Three black-and-white panels show native terminal hosting, browser joining, and separate read/write and read-only roles in croc v11.4."
+      "imageAlt": "A teal terminal window above two gold figures represents sharing a terminal on an ivory background.",
+      "thumbnailImage": "/blog/images/square/croc-v11-4-release-update.webp"
     },
     {
       "slug": "share-terminal-with-croc-ssh",
@@ -219,7 +255,8 @@
       ],
       "image": "/blog/images/share-terminal-with-croc-ssh.webp",
       "socialImage": "/blog/images/share-terminal-with-croc-ssh.jpg",
-      "imageAlt": "Three black-and-white panels show one host shell, a shared PTY, and separate read/write and read-only invitations."
+      "imageAlt": "One host terminal connects to two guest terminals with teal and gold title bars on an ivory background.",
+      "thumbnailImage": "/blog/images/square/share-terminal-with-croc-ssh.webp"
     },
     {
       "slug": "croc-v11-3-release-update",
@@ -248,7 +285,8 @@
       ],
       "image": "/blog/images/croc-v11-3-release-update.webp",
       "socialImage": "/blog/images/croc-v11-3-release-update.jpg",
-      "imageAlt": "Three black-and-white panels show Tailcat direct transport, public DERP fallback, and the established croc relay path."
+      "imageAlt": "Two teal laptops connected by a gold double-headed arrow represent peer-to-peer transfers on an ivory background.",
+      "thumbnailImage": "/blog/images/square/croc-v11-3-release-update.webp"
     },
     {
       "slug": "croc-cli-speed-comparison",
@@ -284,7 +322,8 @@
       ],
       "image": "/blog/images/croc-cli-speed-comparison.webp",
       "socialImage": "/blog/images/croc-cli-speed-comparison.jpg",
-      "imageAlt": "Two terminal windows exchange an audio file across the United States while a stopwatch measures the transfer."
+      "imageAlt": "Two terminal windows exchange an audio file across the United States while a stopwatch measures the transfer.",
+      "thumbnailImage": "/blog/images/square/croc-cli-speed-comparison.webp"
     },
     {
       "slug": "croc-v11-release-update",
@@ -312,7 +351,8 @@
       ],
       "image": "/blog/images/croc-v11-release-update.webp",
       "socialImage": "/blog/images/croc-v11-release-update.jpg",
-      "imageAlt": "Three black-and-white panels use a shield, group, and lightning icon to represent the croc v11 release."
+      "imageAlt": "A teal shield with an ivory checkmark and a gold key represents the croc v11 release.",
+      "thumbnailImage": "/blog/images/square/croc-v11-release-update.webp"
     },
     {
       "slug": "why-croc-works-this-way",
@@ -336,7 +376,8 @@
       ],
       "image": "/blog/images/why-croc-works-this-way.webp",
       "socialImage": "/blog/images/why-croc-works-this-way.jpg",
-      "imageAlt": "Two computers connected by a direct line, with a shared key and confirmation checkmark."
+      "imageAlt": "Two computers connected by a direct line, with a shared key and confirmation checkmark.",
+      "thumbnailImage": "/blog/images/square/why-croc-works-this-way.webp"
     },
     {
       "slug": "how-croc-moves-a-file",
@@ -360,7 +401,8 @@
       ],
       "image": "/blog/images/how-croc-moves-a-file.webp",
       "socialImage": "/blog/images/how-croc-moves-a-file.jpg",
-      "imageAlt": "Two devices connected through a central relay, with three file packets moving between them."
+      "imageAlt": "Two devices connected through a central relay, with three file packets moving between them.",
+      "thumbnailImage": "/blog/images/square/how-croc-moves-a-file.webp"
     },
     {
       "slug": "what-four-word-code-does",
@@ -384,7 +426,8 @@
       ],
       "image": "/blog/images/what-four-word-code-does.webp",
       "socialImage": "/blog/images/what-four-word-code-does.jpg",
-      "imageAlt": "Blank code tiles converge into one cryptographic key."
+      "imageAlt": "Blank code tiles converge into one cryptographic key.",
+      "thumbnailImage": "/blog/images/square/what-four-word-code-does.webp"
     },
     {
       "slug": "pake-step-by-step",
@@ -408,7 +451,8 @@
       ],
       "image": "/blog/images/pake-step-by-step.webp",
       "socialImage": "/blog/images/pake-step-by-step.jpg",
-      "imageAlt": "Two computers exchange messages and independently derive the same cryptographic key."
+      "imageAlt": "Two computers exchange messages and independently derive the same cryptographic key.",
+      "thumbnailImage": "/blog/images/square/pake-step-by-step.webp"
     },
     {
       "slug": "send-file-from-browser",
@@ -432,7 +476,8 @@
       ],
       "image": "/blog/images/send-file-from-browser.webp",
       "socialImage": "/blog/images/send-file-from-browser.jpg",
-      "imageAlt": "A web browser sends a file directly to a receiving device."
+      "imageAlt": "A web browser sends a file directly to a receiving device.",
+      "thumbnailImage": "/blog/images/square/send-file-from-browser.webp"
     },
     {
       "slug": "browser-meets-terminal",
@@ -456,7 +501,8 @@
       ],
       "image": "/blog/images/browser-meets-terminal.webp",
       "socialImage": "/blog/images/browser-meets-terminal.jpg",
-      "imageAlt": "A browser window and command-line terminal are connected by a file transfer."
+      "imageAlt": "A browser window and command-line terminal are connected by a file transfer.",
+      "thumbnailImage": "/blog/images/square/browser-meets-terminal.webp"
     },
     {
       "slug": "stored-transfer-one-download",
@@ -480,7 +526,8 @@
       ],
       "image": "/blog/images/stored-transfer-one-download.webp",
       "socialImage": "/blog/images/stored-transfer-one-download.jpg",
-      "imageAlt": "A locked parcel waits for a limited time and a configured number of verified downloads."
+      "imageAlt": "A locked parcel waits for a limited time and a configured number of verified downloads.",
+      "thumbnailImage": "/blog/images/square/stored-transfer-one-download.webp"
     },
     {
       "slug": "share-stored-file-with-group",
@@ -504,7 +551,8 @@
       ],
       "image": "/blog/images/share-stored-file-with-group.webp",
       "socialImage": "/blog/images/share-stored-file-with-group.jpg",
-      "imageAlt": "One locked parcel branches toward three recipient devices while a clock marks the shared download window."
+      "imageAlt": "One locked parcel branches toward three recipient devices while a clock marks the shared download window.",
+      "thumbnailImage": "/blog/images/square/share-stored-file-with-group.webp"
     },
     {
       "slug": "compare-file-transfer-tools",
@@ -536,7 +584,8 @@
       ],
       "image": "/blog/images/compare-file-transfer-tools.webp",
       "socialImage": "/blog/images/compare-file-transfer-tools.jpg",
-      "imageAlt": "File transfer tools comparison showing one file connected to browser, CLI, desktop, mobile, cloud, and synchronization routes."
+      "imageAlt": "File transfer tools comparison showing one file connected to browser, CLI, desktop, mobile, cloud, and synchronization routes.",
+      "thumbnailImage": "/blog/images/square/compare-file-transfer-tools.webp"
     }
   ]
 }

@@ -7,14 +7,17 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/schollz/croc/v11/internal/cli"
 	"github.com/schollz/croc/v11/src/codephrase"
+	"github.com/schollz/croc/v11/src/comm"
 	"github.com/schollz/croc/v11/src/croc"
 	"github.com/schollz/croc/v11/src/pakekey"
 	"github.com/schollz/croc/v11/src/publicrelay"
+	"github.com/schollz/croc/v11/src/utils"
 )
 
 // parseReceiveLink leaves bare codes alone and extracts the exact decoded code
@@ -94,7 +97,10 @@ func applyReceiveLink(c *cli.Context, options *croc.Options) error {
 	if err != nil {
 		return errors.New("could not request receive link relay configuration")
 	}
-	client := &http.Client{Timeout: 5 * time.Second}
+	client, err := receiveLinkClient(c)
+	if err != nil {
+		return err
+	}
 	response, err := client.Do(request)
 	if err != nil {
 		return fmt.Errorf("could not load receive link relay configuration: %w", err)
@@ -125,23 +131,53 @@ func applyReceiveLink(c *cli.Context, options *croc.Options) error {
 		return errors.New("invalid receive link relay configuration")
 	}
 	address := hint
+	var candidates []string
 	if address == "" {
-		candidates := publicrelay.LegacyCandidates(code, config.RelayAddresses)
-		if len(candidates) == 0 {
+		rawCandidates := publicrelay.LegacyCandidates(code, config.RelayAddresses)
+		if len(rawCandidates) == 0 {
 			return errors.New("receive link relay pool is empty")
 		}
-		options.RelayCandidates = candidates
+		for _, candidate := range rawCandidates {
+			if validReceiveRelay(candidate) {
+				candidates = append(candidates, candidate)
+			}
+		}
+		if len(candidates) == 0 {
+			return errors.New("invalid relay address in receive link configuration")
+		}
 		address = candidates[0]
-	} else {
-		options.RelayCandidates = nil
 	}
-	if !validReceiveRelay(address) {
-		return errors.New("invalid relay address in receive link configuration")
-	}
+	options.RelayCandidates = candidates
 	options.RelayAddress = address
 	options.RelayAddress6 = ""
 	if !c.IsSet("pass") {
 		options.RelayPassword = config.RelayPassword
 	}
 	return nil
+}
+
+func receiveLinkClient(c *cli.Context) (*http.Client, error) {
+	// The CLI also populates connect from HTTP_PROXY. Only an explicit
+	// --connect should override Go's HTTPS_PROXY and NO_PROXY handling.
+	var connect string
+	if slices.Contains(c.LocalFlagNames(), "connect") {
+		connect = c.String("connect")
+	}
+	proxyURL, err := comm.ProxyURL(c.String("socks5"), connect)
+	if err != nil {
+		return nil, err
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	if proxyURL != nil {
+		transport := http.DefaultTransport.(*http.Transport).Clone()
+		transport.Proxy = func(request *http.Request) (*url.URL, error) {
+			host := request.URL.Hostname()
+			if strings.EqualFold(host, "localhost") || utils.IsLocalIP(host) {
+				return nil, nil
+			}
+			return proxyURL, nil
+		}
+		client.Transport = transport
+	}
+	return client, nil
 }

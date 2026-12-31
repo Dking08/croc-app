@@ -327,19 +327,25 @@ const defaultStackSize = 1 << 16 // 64KB
 // maxStackSize is the maximum buffer size to allocate for stack traces.
 const maxStackSize = 1 << 26 // 64MB
 
+const stacksTruncatedNote = "\n\n...<too large, truncated>"
+
 // Stacks returns goroutine stacks, like panic.
 func Stacks(all bool) []byte {
-	var trace []byte
-	for s := defaultStackSize; s <= maxStackSize; s *= 4 {
-		trace = make([]byte, s)
+	return StacksUpTo(all, maxStackSize)
+}
+
+// StacksUpTo returns goroutine stacks, but truncated to `maxBytes`.
+func StacksUpTo(all bool, maxBytes int) []byte {
+	for s := min(defaultStackSize, maxBytes); ; s = min(s*4, maxBytes) {
+		trace := make([]byte, s, s+len(stacksTruncatedNote))
 		nbytes := runtime.Stack(trace, all)
-		if nbytes == s {
-			continue
+		if nbytes < s {
+			return trace[:nbytes]
 		}
-		return trace[:nbytes]
+		if s == maxBytes {
+			return append(trace, stacksTruncatedNote...)
+		}
 	}
-	trace = append(trace, []byte("\n\n...<too large, truncated>")...)
-	return trace
 }
 
 // stackRegexp matches one level within a stack trace.
@@ -349,7 +355,7 @@ var stackRegexp = regexp.MustCompile(`(?m)^\S+\(.*\)$\r?\n^\t\S+:\d+.*$\r?\n`)
 // LocalStack's own entry is excluded by default and does not need to be counted in excludeTopN.
 func LocalStack(excludeTopN int) []byte {
 	replaceNext := excludeTopN + 1
-	return stackRegexp.ReplaceAllFunc(Stacks(false), func(s []byte) []byte {
+	return stackRegexp.ReplaceAllFunc(StacksUpTo(false, maxStackSize), func(s []byte) []byte {
 		if replaceNext > 0 {
 			replaceNext--
 			return nil

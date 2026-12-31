@@ -49,10 +49,6 @@ type Command struct {
 	HideHelpCommand bool
 	// Boolean to hide this command from help or completion
 	Hidden bool
-	// Boolean to enable short-option handling so user can combine several
-	// single-character bool arguments into one
-	// i.e. foobar -o -v -> foobar -ov
-	UseShortOptionHandling bool
 
 	// Full name of command for help, defaults to full command name, including parent commands.
 	HelpName        string
@@ -100,10 +96,6 @@ func (c *Command) Run(ctx *Context) (err error) {
 		c.appendFlag(HelpFlag)
 	}
 
-	if ctx.App.UseShortOptionHandling {
-		c.UseShortOptionHandling = true
-	}
-
 	set, err := c.parseFlags(ctx.Args(), ctx.shellComplete)
 
 	context := NewContext(ctx.App, set, ctx)
@@ -124,6 +116,9 @@ func (c *Command) Run(ctx *Context) (err error) {
 		return err
 	}
 
+	if ctx.App.OnParsed != nil {
+		ctx.App.OnParsed(context)
+	}
 	if checkCommandHelp(context, c.Name) {
 		return nil
 	}
@@ -169,16 +164,8 @@ func (c *Command) Run(ctx *Context) (err error) {
 	return err
 }
 
-func (c *Command) newFlagSet() (*flag.FlagSet, error) {
-	return flagSet(c.Name, c.Flags)
-}
-
-func (c *Command) useShortOptionHandling() bool {
-	return c.UseShortOptionHandling
-}
-
 func (c *Command) parseFlags(args Args, shellComplete bool) (*flag.FlagSet, error) {
-	set, err := c.newFlagSet()
+	set, err := flagSet(c.Name, c.Flags)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +174,7 @@ func (c *Command) parseFlags(args Args, shellComplete bool) (*flag.FlagSet, erro
 		return set, set.Parse(append([]string{"--"}, args.Tail()...))
 	}
 
-	err = parseIter(set, c, args.Tail(), shellComplete)
+	err = parseArgs(set, args.Tail(), shellComplete)
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +229,6 @@ func (c *Command) startApp(ctx *Context) error {
 	app.Writer = ctx.App.Writer
 	app.ErrWriter = ctx.App.ErrWriter
 	app.ExitErrHandler = ctx.App.ExitErrHandler
-	app.UseShortOptionHandling = ctx.App.UseShortOptionHandling
 
 	app.categories = newCommandCategories()
 	for _, command := range c.Subcommands {
