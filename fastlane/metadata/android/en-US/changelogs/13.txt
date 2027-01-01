@@ -1,7 +1,7 @@
 Changes Made:
 
-1. Updated croc engine to v11.7.5 (includes keepalive, proxy, streaming, and relay fixes) while preserving Android DNS, local-probe, and Tailcat compatibility patches
-2. Added proper background transfer support using a dataSync foreground service with WakeLock, Wi-Fi lock, live progress notification, and cancel action
-3. Increased process exit wait timeout so large transfers finalizing at 100% don't get cut off
-4. Fixed duplicate "Quick share delivered" / "Quick receive complete" text on the Quick completion screen
-5. Bug fixes and stability improvements
+1. Updated croc engine to v11.7.5 (keepalive, proxy, streaming, and relay fixes)
+2. Improved Android DNS, debug lookup, and Tailcat startup reliability
+3. Added background transfer foreground service
+4. Increased exit wait timeout so transfers finalizing at 100% don't cut off
+5. Other bug fixes!
