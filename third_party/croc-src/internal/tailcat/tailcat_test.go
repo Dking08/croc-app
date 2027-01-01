@@ -134,6 +134,73 @@ func TestTailcat(t *testing.T) {
 
 }
 
+func TestTailcatConcurrentDialDeadline(t *testing.T) {
+	for _, first := range []string{"Dial", "Ping"} {
+		t.Run(first, func(t *testing.T) {
+			requestStarted := make(chan struct{})
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if requests.Add(1) == 1 {
+					close(requestStarted)
+					<-r.Context().Done()
+					return
+				}
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}))
+			t.Cleanup(server.Close)
+			info := ConnInfo{ServerPublic: NodePublic{key.NewNode().Public()}, RegionID: 1}
+			client := &Client{Server: info.ConnBlob(), DERPMapURL: server.URL, Logf: mkLogger(t, "client")}
+			t.Cleanup(func() { client.Close() })
+
+			firstCtx, cancelFirst := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancelFirst()
+			firstDone := make(chan error, 1)
+			go func() {
+				if first == "Ping" {
+					_, err := client.Ping(firstCtx)
+					firstDone <- err
+					return
+				}
+				_, err := client.DialTCPPort(firstCtx, 80)
+				firstDone <- err
+			}()
+			select {
+			case <-requestStarted:
+			case err := <-firstDone:
+				t.Fatalf("first call exited before fetching the DERP map: %v", err)
+			case <-firstCtx.Done():
+				t.Fatal("first call did not start fetching the DERP map")
+			}
+
+			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+			defer cancel()
+			dialDone := make(chan error, 1)
+			go func() {
+				_, err := client.DialTCPPort(ctx, 80)
+				dialDone <- err
+			}()
+			select {
+			case err := <-dialDone:
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("second dial returned %v, want deadline exceeded", err)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("second dial stayed blocked behind the first call")
+			}
+
+			cancelFirst()
+			if err := <-firstDone; !errors.Is(err, context.Canceled) {
+				t.Fatalf("first call returned %v, want cancellation", err)
+			}
+			retryCtx, cancelRetry := context.WithTimeout(t.Context(), time.Second)
+			defer cancelRetry()
+			if _, err := client.DialTCPPort(retryCtx, 80); err == nil || requests.Load() != 2 {
+				t.Fatalf("retry returned %v with %d map requests, want a new request and a server error", err, requests.Load())
+			}
+		})
+	}
+}
+
 // TestHalfClose tests that a client's write shutdown (CloseWrite)
 // propagates through the server's TCP proxying as a half-close
 // rather than tearing down the whole connection: the backend must

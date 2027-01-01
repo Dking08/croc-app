@@ -366,8 +366,10 @@ func setDebugLevel(c *cli.Context) {
 	} else if c.Bool("debug") {
 		log.SetLevel("debug")
 		log.Debug("debug mode on")
-		// print the public IP address
-		ip, err := utils.PublicIPContext(c.Context)
+		// Bound this optional lookup so the peer can complete relay discovery.
+		ctx, cancel := context.WithTimeout(c.Context, time.Second)
+		defer cancel()
+		ip, err := utils.PublicIPContext(ctx)
 		if err == nil {
 			log.Debugf("public IP address: %s", ip)
 		} else {

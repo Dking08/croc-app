@@ -69,8 +69,7 @@ func initHTTPDNSFallback() {
 	dial := transport.DialContext
 	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		conn, err := dial(ctx, network, address)
-		var dnsErr *net.DNSError
-		if !errors.As(err, &dnsErr) {
+		if _, ok := errors.AsType[*net.DNSError](err); !ok {
 			return conn, err
 		}
 		host, port, splitErr := net.SplitHostPort(address)

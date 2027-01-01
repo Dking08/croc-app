@@ -1415,11 +1415,12 @@ type Client struct {
 	serverAddr netip.Addr
 
 	startMu sync.Mutex      // guards key, started, and the one-time startup work
-	upMu    sync.Mutex      // serializes the first meow handshake for Dial calls
 	key     key.NodePrivate // the effective node identity; Key or generated
 	started bool
 
-	upDone atomic.Bool // whether the server has meowed us at least once
+	upInit sync.Once
+	upGate chan struct{} // serializes startup and the first meow handshake
+	upDone atomic.Bool   // whether the server has meowed us at least once
 }
 
 // nodeKeyLocked returns the client's effective node private key,
@@ -1614,15 +1615,7 @@ func (c *Client) ensureStarted(ctx context.Context) error {
 // methods call it so that a fresh Client can dial directly with no
 // setup calls.
 func (c *Client) up(ctx context.Context) error {
-	if c.upDone.Load() {
-		return nil
-	}
-	c.upMu.Lock()
-	defer c.upMu.Unlock()
-	if c.upDone.Load() {
-		return nil
-	}
-	_, err := c.Ping(ctx)
+	_, err := c.pingWithStartup(ctx, true)
 	return err
 }
 
@@ -1631,12 +1624,30 @@ func (c *Client) up(ctx context.Context) error {
 // waits for the meowed acknowledgment, which also tells the server
 // to add us as a WireGuard peer. Calling it is optional (Dial does
 // it implicitly) but useful to test connectivity or measure the
-// relay round-trip time. The internal timeout is 10 seconds
-// regardless of ctx.
+// relay round-trip time. The handshake has a 10-second timeout and
+// also observes ctx.
 func (c *Client) Ping(ctx context.Context) (PingResult, error) {
-	var zero PingResult
+	return c.pingWithStartup(ctx, false)
+}
+
+func (c *Client) pingWithStartup(ctx context.Context, firstOnly bool) (PingResult, error) {
+	if !c.upDone.Load() {
+		c.upInit.Do(func() { c.upGate = make(chan struct{}, 1) })
+		select {
+		case c.upGate <- struct{}{}:
+			defer func() { <-c.upGate }()
+		case <-ctx.Done():
+			return PingResult{}, ctx.Err()
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return PingResult{}, err
+	}
+	if firstOnly && c.upDone.Load() {
+		return PingResult{}, nil
+	}
 	if err := c.ensureStarted(ctx); err != nil {
-		return zero, err
+		return PingResult{}, err
 	}
 	res, err := c.ping(ctx)
 	if err == nil {

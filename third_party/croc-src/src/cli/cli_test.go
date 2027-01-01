@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -20,6 +21,7 @@ import (
 	"github.com/schollz/croc/v11/src/codephrase"
 	"github.com/schollz/croc/v11/src/comm"
 	"github.com/schollz/croc/v11/src/croc"
+	log "github.com/schollz/croc/v11/src/logger"
 	"github.com/schollz/croc/v11/src/models"
 	"github.com/schollz/croc/v11/src/publicrelay"
 	"github.com/schollz/croc/v11/src/tcp"
@@ -29,6 +31,28 @@ import (
 type blockingCLIReader struct {
 	started chan struct{}
 	release chan struct{}
+}
+
+func TestDebugPublicIPLookupHasDeadline(t *testing.T) {
+	transport, level := http.DefaultTransport, log.GetLevel()
+	t.Cleanup(func() {
+		http.DefaultTransport = transport
+		log.SetLevel(level)
+	})
+	var deadline time.Time
+	http.DefaultTransport = roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		deadline, _ = request.Context().Deadline()
+		return nil, context.DeadlineExceeded
+	})
+
+	set := flag.NewFlagSet("test", flag.ContinueOnError)
+	set.Bool("debug", true, "")
+	ctx := cli.NewContext(nil, set, nil)
+	ctx.Context = t.Context()
+	started := time.Now()
+	setDebugLevel(ctx)
+
+	require.WithinRange(t, deadline, started, time.Now().Add(time.Second))
 }
 
 func TestRunContextVersionHasNoBanner(t *testing.T) {

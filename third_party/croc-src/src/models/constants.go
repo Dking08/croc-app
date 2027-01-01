@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path"
+	"runtime"
 	"time"
 
 	log "github.com/schollz/croc/v11/src/logger"
@@ -57,7 +58,6 @@ func getConfigFile(requireValidPath bool) (fname string, err error) {
 }
 
 func init() {
-	initHTTPDNSFallback()
 	log.SetLevel("info")
 	log.SetOutput(os.Stderr)
 	doRemember := false
@@ -83,6 +83,12 @@ func init() {
 		if err == nil {
 			INTERNAL_DNS = utils.Exists(fname)
 		}
+	}
+	// The app's Linux ARM binary also runs under Android, even if the app
+	// has no active-network DNS servers to pass in CROC_DNS.
+	androidARM := runtime.GOOS == "linux" && runtime.GOARCH == "arm" && os.Getenv("ANDROID_ROOT") != ""
+	if runtime.GOOS == "android" || androidARM || hasNetworkDNS() || INTERNAL_DNS {
+		initHTTPDNSFallback()
 	}
 	log.Trace("Using internal DNS: ", INTERNAL_DNS)
 }
