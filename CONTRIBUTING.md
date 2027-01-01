@@ -9,6 +9,8 @@ If you want to help:
 
 ## Vendoring Go Dependencies (F-Droid Compliance)
 
+See [Maintaining the Croc patches](third_party/CROC_PATCHES.md) for the app's upstream changes, the weekly updater, and the upgrade test checklist.
+
 croc-app includes dual croc engines built from vendored source:
 - **Current engine** (`v11+`): located in `third_party/croc-src`
 - **Legacy engine** (`v10.6.0` - frozen): located in `third_party/croc-src-legacy`

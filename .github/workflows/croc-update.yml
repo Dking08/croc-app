@@ -61,7 +61,7 @@ jobs:
         with:
           go-version-file: third_party/croc-src/go.mod
 
-      - name: Vendor and build for the host and Android ARM64
+      - name: Vendor and build for the host and both Android targets
         id: vendor
         if: steps.current.outputs.version != steps.latest.outputs.version
         working-directory: third_party/croc-src
@@ -71,6 +71,30 @@ jobs:
           go build -mod=vendor ./...
           GOOS=android GOARCH=arm64 GOARM64=v8.0 CGO_ENABLED=0 \
             go build -mod=vendor -trimpath -buildvcs=false -o "$RUNNER_TEMP/libcroc.so" .
+          GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 \
+            go build -mod=vendor -trimpath -buildvcs=false -o "$RUNNER_TEMP/libcroc-armv7.so" .
+
+      - name: Test croc-app patches and a local relay transfer
+        id: patch_tests
+        if: steps.current.outputs.version != steps.latest.outputs.version
+        working-directory: third_party/croc-src
+        shell: bash
+        run: |
+          # A test filter can succeed even when an expected regression test is missing.
+          go test -mod=vendor ./src/cli -list '^TestDebugPublicIPLookupHasDeadline$' \
+            | grep -Fx 'TestDebugPublicIPLookupHasDeadline'
+          go test -mod=vendor -race ./internal/tailcat -list '^TestTailcatConcurrentDialDeadline$' \
+            | grep -Fx 'TestTailcatConcurrentDialDeadline'
+          go test -mod=vendor -count=1 ./src/models \
+            -run '^(TestResolveRelayAddress|TestTXTLookupUsesProvidedTCPDialer)$'
+          go test -mod=vendor -count=1 ./src/cli -run '^TestDebugPublicIPLookupHasDeadline$'
+          go test -mod=vendor -count=1 ./src/croc \
+            -run '^(TestSenderRepliesPromptlyToLocalProbe|TestLocalProbeRecognizesV10ReplyWithoutVersion|TestReceiveFallsBackToRelayAfterDelayedLocalProbe|TestLegacyRelayLookupAuthenticatesSenderBeforeSelection|TestLegacyRelayLookupHonorsCancellation)$'
+          go test -mod=vendor -race -count=1 ./internal/tailcat \
+            -run '^(TestTailcatConcurrentDialDeadline|TestTailcat|TestHalfClose)$'
+          go build -mod=vendor -buildvcs=false -o "$RUNNER_TEMP/croc-relay-smoke" .
+          CROC_HEALTHCHECK_BINARY="$RUNNER_TEMP/croc-relay-smoke" \
+            go test -mod=vendor -count=1 ./.github/tests/relayhealth -run '^TestLocalRelayTransfer$'
 
       - name: Scan for F-Droid disallowed file types
         id: fdroid_scan
@@ -135,8 +159,8 @@ jobs:
           # 1. Update version marker
           echo "$NEW_TAG" > third_party/CROC_VERSION
 
-          # 2. Update app/build.gradle.kts description (current engine only)
-          sed -i -E '/buildCrocAndroidArm64/,/outputs.file/ s/Build croc v[0-9.]+ for Android arm64/Build croc v'"${NEW_VER}"' for Android arm64/' app/build.gradle.kts
+          # 2. Update the build descriptions for both current-engine targets.
+          sed -i -E '/^val buildCrocAndroidArm(64|v7) = registerCrocBuildTask\(/,/^\)/ s/Build croc v[0-9.]+ for Android/Build croc v'"${NEW_VER}"' for Android/' app/build.gradle.kts
 
           # 3. Update CrocBinaryManager.kt (BINARY_VERSION, DOWNLOAD_URL, and CURRENT_SHA256)
           # Only bump current DOWNLOAD_URL, keep LEGACY_DOWNLOAD_URL intact
@@ -206,6 +230,7 @@ jobs:
           CHANGED_FILES: ${{ steps.bump_version.outputs.changed_files }}
           STALE_FILES: ${{ steps.stale_check.outputs.files }}
           FLAGGED_FILES: ${{ steps.fdroid_scan.outputs.flagged }}
+          PATCH_GUIDE_URL: ${{ github.server_url }}/${{ github.repository }}/blob/master/third_party/CROC_PATCHES.md
         run: |
           NEW_TAG="${{ steps.latest.outputs.version }}"
           OLD_TAG="${{ steps.current.outputs.version }}"
@@ -244,7 +269,10 @@ jobs:
             echo "Auto-detected new croc release: https://github.com/schollz/croc/releases/tag/${{ steps.latest.outputs.version }}"
             echo "- Updated \`third_party/croc-src\` and reapplied croc-app source changes"
             echo "- Regenerated the Go vendor tree"
-            echo "- Host and Android ARM64 builds passed"
+            echo "- Host, Android ARM64, and Linux ARMv7 builds passed"
+            echo "- Croc-app regression tests and the local relay smoke test passed"
+            echo ""
+            printf '[Croc patch inventory and manual retest checklist](%s)\n' "$PATCH_GUIDE_URL"
             echo ""
             echo "**Files updated with the new version string:**"
             echo '```'
@@ -303,6 +331,8 @@ jobs:
               echo "❌ New version \`${{ steps.latest.outputs.version }}\` found, but updating the source or applying the app changes failed."
             elif [ "${{ steps.vendor.outcome }}" != "success" ]; then
               echo "❌ New version \`${{ steps.latest.outputs.version }}\` found, but \`go mod vendor\` / \`go build\` failed — upstream may have broken something. Needs a manual look."
+            elif [ "${{ steps.patch_tests.outcome }}" != "success" ]; then
+              echo "❌ New version \`${{ steps.latest.outputs.version }}\` found, but the croc-app regression checks failed. Review the patch test step before opening an update PR."
             elif [ "${{ steps.create_pr.outcome }}" != "success" ]; then
               echo "❌ New version \`${{ steps.latest.outputs.version }}\` found and validated, but PR creation failed — check the \"Create 2-commit branch and open Pull Request\" step logs."
             elif [ "${{ steps.fdroid_scan.outputs.found }}" == "true" ] && [ "${{ steps.stale_check.outputs.found }}" == "true" ]; then
