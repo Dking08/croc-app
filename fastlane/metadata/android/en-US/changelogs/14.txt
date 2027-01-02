@@ -1,0 +1,8 @@
+Changes Made:
+
+1. Fixed Store transfers showing a QR upload and occasionally completing with an empty link/token and added clear error handling
+2. Added step-by-step Store upload and finalization progress (Encrypt -> Upload -> Finalize)
+3. Improved Store result card and QR codes to encode direct share links and CLI tokens
+4. Enhanced the history cards by making then expandable and better buttons
+5. Store layout changes
+6. Bug fixes!
