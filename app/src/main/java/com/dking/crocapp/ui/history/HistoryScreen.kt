@@ -43,12 +43,14 @@ import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
@@ -526,12 +528,25 @@ private fun CompactHistoryCard(
                                 }
                                 else -> {
                                     val expText = formatExpiration(transfer.expiresAt)
-                                    Text(
-                                        text = if (expText.isNotBlank()) stringResource(R.string.store_expires_in, expText) else stringResource(R.string.history_badge_stored),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        if (expText.isNotBlank()) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Schedule,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(12.dp),
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        Text(
+                                            text = expText.ifBlank { stringResource(R.string.history_badge_stored) },
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -552,18 +567,23 @@ private fun CompactHistoryCard(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.outline
                                 )
-                                Text(
-                                    text = if (transfer.storeDownloads == 1) {
-                                        stringResource(R.string.store_downloads_one)
-                                    } else {
-                                        stringResource(R.string.store_downloads_many, transfer.storeDownloads.coerceAtLeast(1))
-                                    },
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = stringResource(R.string.store_stats_downloads),
+                                        modifier = Modifier.size(13.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = transfer.storeDownloads.coerceAtLeast(1).toString(),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                             Text(
                                 text = "•",
@@ -646,82 +666,40 @@ private fun CompactHistoryCard(
                         onDismissRequest = { showMenu = false }
                     ) {
                         if (transfer.isStored) {
-                            if (effectiveBrowserLink.isNotBlank()) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.store_copy_link)) },
-                                    onClick = {
-                                        showMenu = false
-                                        clipboardManager.setText(AnnotatedString(effectiveBrowserLink))
-                                        Toast.makeText(context, R.string.qr_url_copied, Toast.LENGTH_SHORT).show()
-                                    },
-                                    leadingIcon = {
-                                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(20.dp))
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.store_open_link)) },
-                                    onClick = {
-                                        showMenu = false
-                                        runCatching {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(effectiveBrowserLink)))
-                                        }
-                                    },
-                                    leadingIcon = {
-                                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(20.dp))
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.store_share_link)) },
-                                    onClick = {
-                                        showMenu = false
-                                        val sendIntent = Intent().apply {
-                                            action = Intent.ACTION_SEND
-                                            putExtra(Intent.EXTRA_TEXT, effectiveBrowserLink)
-                                            type = "text/plain"
-                                        }
-                                        runCatching {
-                                            context.startActivity(Intent.createChooser(sendIntent, null))
-                                        }
-                                    },
-                                    leadingIcon = {
-                                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(20.dp))
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.store_qr_code)) },
-                                    onClick = {
-                                        showMenu = false
-                                        qrDialogData = effectiveBrowserLink
-                                    },
-                                    leadingIcon = {
-                                        Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(20.dp))
-                                    }
-                                )
-                            }
-                            if (effectiveCliToken.isNotBlank()) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.store_copy_token)) },
-                                    onClick = {
-                                        showMenu = false
-                                        clipboardManager.setText(AnnotatedString(effectiveCliToken))
-                                        Toast.makeText(context, R.string.store_token_copied, Toast.LENGTH_SHORT).show()
-                                    },
-                                    leadingIcon = {
-                                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(20.dp))
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.store_copy_cli_cmd)) },
-                                    onClick = {
-                                        showMenu = false
-                                        clipboardManager.setText(AnnotatedString(StoreShareParser.formatCliReceiveCommand(effectiveCliToken)))
-                                        Toast.makeText(context, R.string.store_cmd_copied, Toast.LENGTH_SHORT).show()
-                                    },
-                                    leadingIcon = {
-                                        Icon(Icons.Rounded.Terminal, contentDescription = null, modifier = Modifier.size(20.dp))
-                                    }
-                                )
-                            }
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        stringResource(
+                                            if (expanded) R.string.history_collapse else R.string.history_expand
+                                        )
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    expanded = !expanded
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (batch.isFavorite) stringResource(R.string.history_unfavorite) else stringResource(R.string.history_favorite)) },
+                                onClick = {
+                                    showMenu = false
+                                    onToggleFavorite()
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        if (batch.isFavorite) Icons.Rounded.Star else Icons.Outlined.Star,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            )
                             if (isStoreActive && transfer.type == TransferType.SEND && effectiveStoreId.isNotBlank()) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.store_revoke_action)) },
@@ -739,6 +717,21 @@ private fun CompactHistoryCard(
                                     }
                                 )
                             }
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_delete)) },
+                                onClick = {
+                                    showMenu = false
+                                    onDelete()
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.Delete,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            )
                         } else {
                             DropdownMenuItem(
                                 text = { Text(if (canOpenSingle) stringResource(R.string.history_open_file) else stringResource(R.string.history_use_code)) },
@@ -768,36 +761,36 @@ private fun CompactHistoryCard(
                                     Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(20.dp))
                                 }
                             )
+                            DropdownMenuItem(
+                                text = { Text(if (batch.isFavorite) stringResource(R.string.history_unfavorite) else stringResource(R.string.history_favorite)) },
+                                onClick = {
+                                    showMenu = false
+                                    onToggleFavorite()
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        if (batch.isFavorite) Icons.Rounded.Star else Icons.Outlined.Star,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_delete)) },
+                                onClick = {
+                                    showMenu = false
+                                    onDelete()
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.Delete,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            )
                         }
-                        DropdownMenuItem(
-                            text = { Text(if (batch.isFavorite) stringResource(R.string.history_unfavorite) else stringResource(R.string.history_favorite)) },
-                            onClick = {
-                                showMenu = false
-                                onToggleFavorite()
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    if (batch.isFavorite) Icons.Rounded.Star else Icons.Outlined.Star,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_delete)) },
-                            onClick = {
-                                showMenu = false
-                                onDelete()
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Rounded.Delete,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                            }
-                        )
                     }
                 }
             }
@@ -826,22 +819,33 @@ private fun CompactHistoryCard(
                     ) {
                         if (transfer.expiresAt != null && transfer.expiresAt > 0L) {
                             val expFormatted = remember(transfer.expiresAt) {
-                                SimpleDateFormat("MMM dd, HH:mm", Locale.getDefault()).format(Date(transfer.expiresAt))
+                                SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(transfer.expiresAt))
                             }
                             Surface(
                                 shape = CircleShape,
                                 color = if (isExpired) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
                             ) {
-                                Text(
-                                    text = if (isExpired) {
-                                        "${stringResource(R.string.store_expired_badge)} $expFormatted"
-                                    } else {
-                                        stringResource(R.string.store_expires_in, expFormatted)
-                                    },
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = if (isExpired) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Schedule,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(13.dp),
+                                        tint = if (isExpired) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    Text(
+                                        text = if (isExpired) {
+                                            "${stringResource(R.string.store_expired_badge)} · $expFormatted"
+                                        } else {
+                                            expFormatted
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        color = if (isExpired) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
                             }
                         }
                         if (transfer.type == TransferType.SEND) {
@@ -849,16 +853,23 @@ private fun CompactHistoryCard(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh
                             ) {
-                                Text(
-                                    text = if (transfer.storeDownloads == 1) {
-                                        stringResource(R.string.store_downloads_one)
-                                    } else {
-                                        stringResource(R.string.store_downloads_many, transfer.storeDownloads.coerceAtLeast(1))
-                                    },
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = stringResource(R.string.store_stats_downloads),
+                                        modifier = Modifier.size(13.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = transfer.storeDownloads.coerceAtLeast(1).toString(),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                         if (effectiveStoreId.isNotBlank()) {

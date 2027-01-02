@@ -1,6 +1,7 @@
 package com.dking.crocapp.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.History
@@ -39,7 +41,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import com.dking.crocapp.R
 import com.dking.crocapp.croc.CrocEngine
 import com.dking.crocapp.croc.CrocTransferState
@@ -123,13 +130,24 @@ fun TransferProgressCard(
                 ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            TransferStatusStrip(
-                label = "$directionLabel • $statusBadge",
-                accentColor = accentColor,
-                accentContainer = accentContainer,
-                trailingText = peerIp,
-                showLegacyBadge = isLegacy && state !is CrocTransferState.LegacyFallbackAvailable
-            )
+            if (state is CrocTransferState.StoreProgress) {
+                Text(
+                    text = "$directionLabel • $statusBadge",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                TransferStatusStrip(
+                    label = "$directionLabel • $statusBadge",
+                    accentColor = accentColor,
+                    accentContainer = accentContainer,
+                    trailingText = peerIp,
+                    showLegacyBadge = isLegacy && state !is CrocTransferState.LegacyFallbackAvailable
+                )
+            }
 
             AnimatedContent(
                 targetState = state,
@@ -345,6 +363,44 @@ fun TransferProgressCard(
                                     strokeWidth = 3.5.dp,
                                     amplitude = 2.5.dp
                                 )
+                            }
+
+                            var isSlowUpload by remember { mutableStateOf(false) }
+                            LaunchedEffect(currentState.stage, currentState.bytesTransferred, currentState.isSending) {
+                                isSlowUpload = false
+                                if (currentState.isSending) {
+                                    delay(20_000L)
+                                    isSlowUpload = true
+                                }
+                            }
+                            AnimatedVisibility(
+                                visible = isSlowUpload,
+                                enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+                                exit = shrinkVertically(tween(180)) + fadeOut(tween(130))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(MaterialTheme.shapes.medium)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Info,
+                                        contentDescription = null,
+                                        modifier = Modifier
+                                            .padding(top = 1.dp)
+                                            .size(16.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.store_upload_slow_notice),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
 
                             CancelOutlineButton(onCancel = onCancel)

@@ -489,13 +489,54 @@ fun SendScreen(
                         label = "deliveryOptionsCard"
                     ) { isStore ->
                         if (isStore) {
-                            StoreConfigurationCard(
-                                expiration = uiState.storeExpiration,
-                                downloads = uiState.storeDownloads,
-                                enabled = !isTransferActive,
-                                onExpirationChange = { viewModel.setStoreExpiration(it) },
-                                onDownloadsChange = { viewModel.setStoreDownloads(it) }
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                StoreConfigurationCard(
+                                    expiration = uiState.storeExpiration,
+                                    downloads = uiState.storeDownloads,
+                                    enabled = !isTransferActive,
+                                    onExpirationChange = { viewModel.setStoreExpiration(it) },
+                                    onDownloadsChange = { viewModel.setStoreDownloads(it) }
+                                )
+                                AnimatedVisibility(
+                                    visible = uiState.selectedBytes >= 25L * 1024L * 1024L,
+                                    enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+                                    exit = shrinkVertically(tween(180)) + fadeOut(tween(130))
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(MaterialTheme.shapes.large)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Info,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.store_large_file_hint),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(
+                                            onClick = { viewModel.setDeliveryMode(DeliveryMode.DIRECT) },
+                                            enabled = !isTransferActive
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.store_switch_to_direct),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         } else {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -1584,8 +1625,8 @@ private enum class StoreResultTab {
 private fun formatStoreExpirationParts(expiresAt: Long, rawText: String): Pair<String, String> {
     if (expiresAt > 0) {
         val date = java.util.Date(expiresAt)
-        val dayFormat = java.text.SimpleDateFormat("d MMM", java.util.Locale.US)
-        val timeFormat = java.text.SimpleDateFormat("HH:mm z", java.util.Locale.US)
+        val dayFormat = java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault())
+        val timeFormat = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
         return Pair(dayFormat.format(date), timeFormat.format(date))
     }
     if (rawText.isNotBlank()) {
@@ -1910,19 +1951,19 @@ private fun StoreCompletedCard(
         shape = MaterialTheme.shapes.extraLarge
     ) {
         Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // ──── 1. Hero Header ────
+            // ──── 1. Compact Header ────
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 CompletedCheckBadge(
                     accentColor = MaterialTheme.colorScheme.primary,
                     accentContainer = MaterialTheme.colorScheme.primaryContainer,
-                    badgeSize = 48.dp,
+                    badgeSize = 44.dp,
                     checkColor = MaterialTheme.colorScheme.onPrimary
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1930,12 +1971,16 @@ private fun StoreCompletedCard(
                         text = stringResource(R.string.store_result_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = stringResource(R.string.store_result_subtitle),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 EngineBadge(
@@ -1949,7 +1994,7 @@ private fun StoreCompletedCard(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
             )
 
-            // ──── 2. 3-Column Stats Strip (Expires | Size | Downloads) ────
+            // ──── 2. Perfectly Centered 3-Column Stats Strip ────
             val (expiresDate, expiresTime) = formatStoreExpirationParts(state.expiresAt, state.rawExpirationText)
 
             Row(
@@ -1963,28 +2008,34 @@ private fun StoreCompletedCard(
                 ) {
                     Text(
                         text = stringResource(R.string.store_stats_expires),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1
                     )
                     Text(
                         text = expiresDate,
                         style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1
                     )
                     Text(
                         text = expiresTime,
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1
                     )
                 }
 
                 Box(
                     modifier = Modifier
                         .width(1.dp)
-                        .height(36.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                        .height(38.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
                 )
 
                 Column(
@@ -1994,28 +2045,34 @@ private fun StoreCompletedCard(
                 ) {
                     Text(
                         text = stringResource(R.string.store_stats_size),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1
                     )
                     Text(
                         text = formatBytes(state.totalBytes),
                         style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1
                     )
                     Text(
                         text = "${state.fileCount} ${if (state.fileCount == 1) "file" else "files"}",
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1
                     )
                 }
 
                 Box(
                     modifier = Modifier
                         .width(1.dp)
-                        .height(36.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                        .height(38.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
                 )
 
                 Column(
@@ -2025,35 +2082,39 @@ private fun StoreCompletedCard(
                 ) {
                     Text(
                         text = stringResource(R.string.store_stats_downloads),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1
                     )
                     Text(
                         text = if (state.downloadsLimit > 0) "${state.downloadsLimit}" else "∞",
                         style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1
                     )
                     Text(
                         text = stringResource(R.string.store_stats_available),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1
                     )
                 }
             }
 
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-            )
+            // ──── 3. Sleek Segmented Selector + Clean Credential Card ────
+            val activeContent = if (selectedTab == StoreResultTab.BROWSER_LINK) state.browserLink else state.cliToken
 
-            // ──── 3. Tab Selector ([ Browser Link ] [ CLI Token ]) ────
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .padding(4.dp),
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(3.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 val isBrowserSelected = selectedTab == StoreResultTab.BROWSER_LINK
@@ -2063,11 +2124,10 @@ private fun StoreCompletedCard(
                         copied = false
                     },
                     shape = CircleShape,
-                    color = if (isBrowserSelected) MaterialTheme.colorScheme.surface else Color.Transparent,
-                    shadowElevation = if (isBrowserSelected) 2.dp else 0.dp,
+                    color = if (isBrowserSelected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent,
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
+                        .height(38.dp)
                         .tvFocusOutline(shape = CircleShape, focusedScale = 1.03f)
                 ) {
                     Row(
@@ -2077,7 +2137,7 @@ private fun StoreCompletedCard(
                         Icon(
                             Icons.Rounded.Link,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(15.dp),
                             tint = if (isBrowserSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -2099,11 +2159,10 @@ private fun StoreCompletedCard(
                         copied = false
                     },
                     shape = CircleShape,
-                    color = if (isCliSelected) MaterialTheme.colorScheme.surface else Color.Transparent,
-                    shadowElevation = if (isCliSelected) 2.dp else 0.dp,
+                    color = if (isCliSelected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent,
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
+                        .height(38.dp)
                         .tvFocusOutline(shape = CircleShape, focusedScale = 1.03f)
                 ) {
                     Row(
@@ -2113,7 +2172,7 @@ private fun StoreCompletedCard(
                         Icon(
                             Icons.Rounded.Terminal,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(15.dp),
                             tint = if (isCliSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -2129,61 +2188,24 @@ private fun StoreCompletedCard(
                 }
             }
 
-            // ──── 4. Credential Surface (flat tonal container, no nested shadow) ────
-            val activeContent = if (selectedTab == StoreResultTab.BROWSER_LINK) state.browserLink else state.cliToken
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(MaterialTheme.shapes.large)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(
-                                if (selectedTab == StoreResultTab.BROWSER_LINK) R.string.store_browser_link
-                                else R.string.store_cli_token
-                            ),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = stringResource(
-                                if (selectedTab == StoreResultTab.BROWSER_LINK) R.string.store_browser_link_subtitle
-                                else R.string.store_cli_token_subtitle
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (selectedTab == StoreResultTab.BROWSER_LINK && activeContent.isNotBlank()) {
-                        IconButton(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(activeContent.trim())))
-                                }
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .tvFocusOutline(shape = CircleShape, focusedScale = 1.08f)
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Rounded.OpenInNew,
-                                contentDescription = stringResource(R.string.store_open_link),
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
+                Text(
+                    text = stringResource(
+                        if (selectedTab == StoreResultTab.BROWSER_LINK) R.string.store_browser_link_subtitle
+                        else R.string.store_cli_token_subtitle
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
 
                 SelectionContainer {
                     Text(
@@ -2194,167 +2216,118 @@ private fun StoreCompletedCard(
                             lineHeight = 18.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 4,
+                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-            }
 
-            // ──── 5. Primary Action Row (Share + Copy, 48dp thumb-friendly targets) ────
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Button(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            putExtra(Intent.EXTRA_TEXT, activeContent)
-                            type = "text/plain"
-                        }
-                        runCatching {
-                            context.startActivity(Intent.createChooser(sendIntent, null))
-                        }
-                    },
-                    enabled = activeContent.isNotBlank(),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .tvFocusOutline(shape = MaterialTheme.shapes.medium),
-                    shape = MaterialTheme.shapes.medium
+                // ──── Clean Icon-Only Action Dock ────
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        Icons.Rounded.Share,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                    StoreResultIconTile(
+                        icon = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                        contentDescription = stringResource(
+                            if (selectedTab == StoreResultTab.BROWSER_LINK) R.string.store_copy_link
+                            else R.string.store_copy_token
+                        ),
+                        enabled = activeContent.isNotBlank(),
+                        highlighted = copied,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            clipboardManager.setText(AnnotatedString(activeContent))
+                            copied = true
+                            Toast.makeText(
+                                context,
+                                if (selectedTab == StoreResultTab.BROWSER_LINK) context.getString(R.string.qr_url_copied)
+                                else context.getString(R.string.store_token_copied),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        modifier = Modifier.weight(1f)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(
+                    StoreResultIconTile(
+                        icon = Icons.Rounded.Share,
+                        contentDescription = stringResource(
                             if (selectedTab == StoreResultTab.BROWSER_LINK) R.string.store_share_link
                             else R.string.store_share_token
                         ),
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        enabled = activeContent.isNotBlank(),
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                putExtra(Intent.EXTRA_TEXT, activeContent)
+                                type = "text/plain"
+                            }
+                            runCatching {
+                                context.startActivity(Intent.createChooser(sendIntent, null))
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
                     )
-                }
-
-                FilledTonalButton(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        clipboardManager.setText(AnnotatedString(activeContent))
-                        copied = true
-                        Toast.makeText(
-                            context,
-                            if (selectedTab == StoreResultTab.BROWSER_LINK) context.getString(R.string.qr_url_copied)
-                            else context.getString(R.string.store_token_copied),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    },
-                    enabled = activeContent.isNotBlank(),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .tvFocusOutline(shape = MaterialTheme.shapes.medium),
-                    shape = MaterialTheme.shapes.medium
-                ) {
-                    Icon(
-                        if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                    StoreResultIconTile(
+                        icon = Icons.Rounded.QrCode2,
+                        contentDescription = stringResource(R.string.store_qr_code),
+                        enabled = qrData.isNotBlank(),
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showQrDialog = true
+                        },
+                        modifier = Modifier.weight(1f)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(if (copied) R.string.store_action_copied else R.string.action_copy),
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            // ──── 6. One-tap CLI receive command (CLI Token tab only) ────
-            if (selectedTab == StoreResultTab.CLI_TOKEN && state.cliToken.isNotBlank()) {
-                val cliCommand = remember(state.cliToken) {
-                    StoreShareParser.formatCliReceiveCommand(state.cliToken)
-                }
-                OutlinedButton(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        clipboardManager.setText(AnnotatedString(cliCommand))
-                        cmdCopied = true
-                        Toast.makeText(context, R.string.store_cmd_copied, Toast.LENGTH_SHORT).show()
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .tvFocusOutline(shape = MaterialTheme.shapes.medium),
-                    shape = MaterialTheme.shapes.medium
-                ) {
-                    Icon(
-                        if (cmdCopied) Icons.Rounded.Check else Icons.Rounded.Terminal,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(if (cmdCopied) R.string.store_action_copied else R.string.store_copy_cli_cmd),
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (selectedTab == StoreResultTab.BROWSER_LINK) {
+                        StoreResultIconTile(
+                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = stringResource(R.string.store_open_link),
+                            enabled = activeContent.isNotBlank(),
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(activeContent.trim())))
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        val cliCommand = remember(state.cliToken) {
+                            StoreShareParser.formatCliReceiveCommand(state.cliToken)
+                        }
+                        StoreResultIconTile(
+                            icon = if (cmdCopied) Icons.Rounded.Check else Icons.Rounded.Terminal,
+                            contentDescription = stringResource(R.string.store_copy_cli_cmd),
+                            enabled = state.cliToken.isNotBlank(),
+                            highlighted = cmdCopied,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                clipboardManager.setText(AnnotatedString(cliCommand))
+                                cmdCopied = true
+                                Toast.makeText(context, R.string.store_cmd_copied, Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
 
-            // ──── 7. Secondary Outlined Actions: Show QR & Revoke ────
+            // ──── 4. Compact Bottom Row: Revoke | Done ────
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(
-                    onClick = { showQrDialog = true },
-                    enabled = qrData.isNotBlank(),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .tvFocusOutline(shape = MaterialTheme.shapes.medium),
-                    shape = MaterialTheme.shapes.medium
-                ) {
-                    Icon(
-                        Icons.Rounded.QrCode2,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.store_qr_code),
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
                 if (state.storeId.isNotBlank()) {
                     OutlinedButton(
                         onClick = { showRevokeDialog = true },
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
+                            .height(46.dp)
                             .tvFocusOutline(shape = MaterialTheme.shapes.medium),
                         shape = MaterialTheme.shapes.medium,
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = MaterialTheme.colorScheme.error
                         )
                     ) {
-                        Icon(
-                            Icons.Rounded.Close,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = stringResource(R.string.store_revoke_action),
                             fontWeight = FontWeight.SemiBold,
@@ -2363,23 +2336,60 @@ private fun StoreCompletedCard(
                         )
                     }
                 }
-            }
 
-            // ──── 8. Bottom Done Button ────
-            FilledTonalButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .tvFocusOutline(shape = MaterialTheme.shapes.medium),
-                shape = MaterialTheme.shapes.medium
-            ) {
-                Text(
-                    text = stringResource(R.string.store_done),
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.titleSmall
-                )
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
+                        .tvFocusOutline(shape = MaterialTheme.shapes.medium),
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Text(
+                        text = stringResource(R.string.store_done),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun StoreResultIconTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    highlighted: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = MaterialTheme.shapes.medium,
+        color = if (highlighted) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        modifier = modifier
+            .height(48.dp)
+            .tvFocusOutline(shape = MaterialTheme.shapes.medium, focusedScale = 1.04f)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(20.dp),
+                tint = when {
+                    !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                    highlighted -> MaterialTheme.colorScheme.onPrimaryContainer
+                    else -> MaterialTheme.colorScheme.primary
+                }
+            )
         }
     }
 }
