@@ -1943,18 +1943,17 @@ private fun StoreCompletedCard(
         )
     }
 
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ),
-        shape = MaterialTheme.shapes.extraLarge
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
     ) {
         Column(
-            modifier = Modifier.padding(18.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // ──── 1. Compact Header ────
+            // ──── 1. Clean Header (no redundant badge squeezing title) ────
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1983,11 +1982,6 @@ private fun StoreCompletedCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                EngineBadge(
-                    engine = CrocEngine.CURRENT,
-                    onClick = null,
-                    showCurrentMode = true
-                )
             }
 
             HorizontalDivider(
@@ -2106,84 +2100,110 @@ private fun StoreCompletedCard(
                 }
             }
 
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+            )
+
             // ──── 3. Sleek Segmented Selector + Clean Credential Card ────
             val activeContent = if (selectedTab == StoreResultTab.BROWSER_LINK) state.browserLink else state.cliToken
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
             ) {
-                val isBrowserSelected = selectedTab == StoreResultTab.BROWSER_LINK
-                Surface(
-                    onClick = {
-                        selectedTab = StoreResultTab.BROWSER_LINK
-                        copied = false
-                    },
-                    shape = CircleShape,
-                    color = if (isBrowserSelected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent,
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(38.dp)
-                        .tvFocusOutline(shape = CircleShape, focusedScale = 1.03f)
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Row(
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
+                    val isBrowserSelected = selectedTab == StoreResultTab.BROWSER_LINK
+                    val browserBg by animateColorAsState(
+                        targetValue = if (isBrowserSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                        animationSpec = tween(200),
+                        label = "storeTabBrowserBg"
+                    )
+                    val browserFg by animateColorAsState(
+                        targetValue = if (isBrowserSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = tween(200),
+                        label = "storeTabBrowserFg"
+                    )
+                    Surface(
+                        onClick = {
+                            selectedTab = StoreResultTab.BROWSER_LINK
+                            copied = false
+                        },
+                        shape = CircleShape,
+                        color = browserBg,
+                        contentColor = browserFg,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .tvFocusOutline(shape = CircleShape, focusedScale = 1.03f)
                     ) {
-                        Icon(
-                            Icons.Rounded.Link,
-                            contentDescription = null,
-                            modifier = Modifier.size(15.dp),
-                            tint = if (isBrowserSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.store_browser_link),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (isBrowserSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isBrowserSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.Link,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.store_browser_link),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isBrowserSelected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                }
 
-                val isCliSelected = selectedTab == StoreResultTab.CLI_TOKEN
-                Surface(
-                    onClick = {
-                        selectedTab = StoreResultTab.CLI_TOKEN
-                        copied = false
-                    },
-                    shape = CircleShape,
-                    color = if (isCliSelected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(38.dp)
-                        .tvFocusOutline(shape = CircleShape, focusedScale = 1.03f)
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
+                    val isCliSelected = selectedTab == StoreResultTab.CLI_TOKEN
+                    val cliBg by animateColorAsState(
+                        targetValue = if (isCliSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                        animationSpec = tween(200),
+                        label = "storeTabCliBg"
+                    )
+                    val cliFg by animateColorAsState(
+                        targetValue = if (isCliSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = tween(200),
+                        label = "storeTabCliFg"
+                    )
+                    Surface(
+                        onClick = {
+                            selectedTab = StoreResultTab.CLI_TOKEN
+                            copied = false
+                        },
+                        shape = CircleShape,
+                        color = cliBg,
+                        contentColor = cliFg,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .tvFocusOutline(shape = CircleShape, focusedScale = 1.03f)
                     ) {
-                        Icon(
-                            Icons.Rounded.Terminal,
-                            contentDescription = null,
-                            modifier = Modifier.size(15.dp),
-                            tint = if (isCliSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.store_cli_token),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (isCliSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isCliSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.Terminal,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.store_cli_token),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isCliSelected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -2191,8 +2211,8 @@ private fun StoreCompletedCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.large)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -2210,10 +2230,10 @@ private fun StoreCompletedCard(
                 SelectionContainer {
                     Text(
                         text = activeContent,
-                        style = MaterialTheme.typography.bodyMedium.copy(
+                        style = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 12.5.sp,
-                            lineHeight = 18.sp
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 3,
@@ -2373,7 +2393,7 @@ private fun StoreResultIconTile(
         color = if (highlighted) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
-            MaterialTheme.colorScheme.surfaceContainer
+            MaterialTheme.colorScheme.surfaceContainerHigh
         },
         modifier = modifier
             .height(48.dp)

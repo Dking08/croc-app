@@ -811,11 +811,13 @@ private fun CompactHistoryCard(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
                     )
 
-                    // Metadata pills row
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
+                    // Metadata pills row — uniform height so pills always align cleanly
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (transfer.expiresAt != null && transfer.expiresAt > 0L) {
                             val expFormatted = remember(transfer.expiresAt) {
@@ -823,10 +825,11 @@ private fun CompactHistoryCard(
                             }
                             Surface(
                                 shape = CircleShape,
-                                color = if (isExpired) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                color = if (isExpired) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                modifier = Modifier.height(26.dp)
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.padding(horizontal = 9.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -843,7 +846,8 @@ private fun CompactHistoryCard(
                                             expFormatted
                                         },
                                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                        color = if (isExpired) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer
+                                        color = if (isExpired) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxLines = 1
                                     )
                                 }
                             }
@@ -851,10 +855,11 @@ private fun CompactHistoryCard(
                         if (transfer.type == TransferType.SEND) {
                             Surface(
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.height(26.dp)
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.padding(horizontal = 9.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -867,13 +872,14 @@ private fun CompactHistoryCard(
                                     Text(
                                         text = transfer.storeDownloads.coerceAtLeast(1).toString(),
                                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
                                     )
                                 }
                             }
                         }
                         if (effectiveStoreId.isNotBlank()) {
-                            val shortId = if (effectiveStoreId.length > 10) "${effectiveStoreId.take(8)}…" else effectiveStoreId
+                            val shortId = if (effectiveStoreId.length > 8) "${effectiveStoreId.take(6)}…" else effectiveStoreId
                             Surface(
                                 onClick = {
                                     clipboardManager.setText(AnnotatedString(effectiveStoreId))
@@ -881,14 +887,28 @@ private fun CompactHistoryCard(
                                 },
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.04f)
+                                modifier = Modifier
+                                    .height(26.dp)
+                                    .tvFocusOutline(shape = CircleShape, focusedScale = 1.04f)
                             ) {
-                                Text(
-                                    text = "ID: $shortId",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ContentCopy,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(11.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = shortId,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
@@ -931,22 +951,22 @@ private fun CompactHistoryCard(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            FlowRow(
+                            Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                StoreHistoryActionChip(
+                                StoreHistoryIconTile(
                                     icon = Icons.Rounded.ContentCopy,
-                                    label = stringResource(R.string.store_copy_link),
+                                    contentDescription = stringResource(R.string.store_copy_link),
                                     onClick = {
                                         clipboardManager.setText(AnnotatedString(effectiveBrowserLink))
                                         Toast.makeText(context, R.string.qr_url_copied, Toast.LENGTH_SHORT).show()
-                                    }
+                                    },
+                                    modifier = Modifier.weight(1f)
                                 )
-                                StoreHistoryActionChip(
+                                StoreHistoryIconTile(
                                     icon = Icons.Rounded.Share,
-                                    label = stringResource(R.string.action_share),
+                                    contentDescription = stringResource(R.string.store_share_link),
                                     onClick = {
                                         val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                             putExtra(Intent.EXTRA_TEXT, effectiveBrowserLink)
@@ -955,21 +975,24 @@ private fun CompactHistoryCard(
                                         runCatching {
                                             context.startActivity(Intent.createChooser(sendIntent, null))
                                         }
-                                    }
+                                    },
+                                    modifier = Modifier.weight(1f)
                                 )
-                                StoreHistoryActionChip(
+                                StoreHistoryIconTile(
+                                    icon = Icons.Rounded.QrCode2,
+                                    contentDescription = stringResource(R.string.store_qr_code),
+                                    onClick = { qrDialogData = effectiveBrowserLink },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                StoreHistoryIconTile(
                                     icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                                    label = stringResource(R.string.store_open_link),
+                                    contentDescription = stringResource(R.string.store_open_link),
                                     onClick = {
                                         runCatching {
                                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(effectiveBrowserLink)))
                                         }
-                                    }
-                                )
-                                StoreHistoryActionChip(
-                                    icon = Icons.Rounded.QrCode2,
-                                    label = stringResource(R.string.send_qr_short),
-                                    onClick = { qrDialogData = effectiveBrowserLink }
+                                    },
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
@@ -1013,31 +1036,47 @@ private fun CompactHistoryCard(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            FlowRow(
+                            Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                StoreHistoryActionChip(
+                                StoreHistoryIconTile(
                                     icon = Icons.Rounded.ContentCopy,
-                                    label = stringResource(R.string.store_copy_token),
+                                    contentDescription = stringResource(R.string.store_copy_token),
                                     onClick = {
                                         clipboardManager.setText(AnnotatedString(effectiveCliToken))
                                         Toast.makeText(context, R.string.store_token_copied, Toast.LENGTH_SHORT).show()
-                                    }
+                                    },
+                                    modifier = Modifier.weight(1f)
                                 )
-                                StoreHistoryActionChip(
+                                StoreHistoryIconTile(
+                                    icon = Icons.Rounded.Share,
+                                    contentDescription = stringResource(R.string.store_share_token),
+                                    onClick = {
+                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                            putExtra(Intent.EXTRA_TEXT, effectiveCliToken)
+                                            type = "text/plain"
+                                        }
+                                        runCatching {
+                                            context.startActivity(Intent.createChooser(sendIntent, null))
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                StoreHistoryIconTile(
+                                    icon = Icons.Rounded.QrCode2,
+                                    contentDescription = stringResource(R.string.store_qr_code),
+                                    onClick = { qrDialogData = effectiveCliToken },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                StoreHistoryIconTile(
                                     icon = Icons.Rounded.Terminal,
-                                    label = stringResource(R.string.store_copy_cli_cmd),
+                                    contentDescription = stringResource(R.string.store_copy_cli_cmd),
                                     onClick = {
                                         clipboardManager.setText(AnnotatedString(StoreShareParser.formatCliReceiveCommand(effectiveCliToken)))
                                         Toast.makeText(context, R.string.store_cmd_copied, Toast.LENGTH_SHORT).show()
-                                    }
-                                )
-                                StoreHistoryActionChip(
-                                    icon = Icons.Rounded.QrCode2,
-                                    label = stringResource(R.string.send_qr_short),
-                                    onClick = { qrDialogData = effectiveCliToken }
+                                    },
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
@@ -1171,36 +1210,26 @@ private fun CompactHistoryCard(
 }
 
 @Composable
-private fun StoreHistoryActionChip(
+private fun StoreHistoryIconTile(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onClick: () -> Unit
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         onClick = onClick,
-        shape = CircleShape,
+        shape = MaterialTheme.shapes.small,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier
-            .height(34.dp)
-            .tvFocusOutline(shape = CircleShape, focusedScale = 1.04f)
+        modifier = modifier
+            .height(40.dp)
+            .tvFocusOutline(shape = MaterialTheme.shapes.small, focusedScale = 1.04f)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
+        Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(14.dp),
+                contentDescription = contentDescription,
+                modifier = Modifier.size(18.dp),
                 tint = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
             )
         }
     }

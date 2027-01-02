@@ -524,4 +524,39 @@
     <string name="transfer_verify_words_subtitle">Confirma que el otro dispositivo muestra estas palabras exactamente en el mismo orden antes de conectar.</string>
     <string name="history_more_files_badge">+%1$d</string>
     <string name="history_batch_files_count">%1$d archivos en la transferencia</string>
+
+    <!-- Store progress, results & history (v6.7.2) -->
+    <string name="store_stage_preparing">Preparando subida…</string>
+    <string name="store_stage_hashing">Calculando hash de archivos…</string>
+    <string name="store_stage_reserving">Reservando almacenamiento cifrado…</string>
+    <string name="store_stage_manifest">Subiendo manifiesto cifrado…</string>
+    <string name="store_stage_uploading">Subiendo al almacenamiento seguro…</string>
+    <string name="store_stage_finalizing">Finalizando transferencia almacenada…</string>
+    <string name="store_stage_finalizing_sub">Generando enlace web y token CLI para compartir</string>
+    <string name="store_stage_connecting">Conectando al almacenamiento seguro…</string>
+    <string name="store_stage_downloading">Descargando archivos almacenados…</string>
+    <string name="store_stage_verifying">Verificando descarga…</string>
+    <string name="store_step_encrypt">Cifrar</string>
+    <string name="store_step_upload">Subir</string>
+    <string name="store_step_finalize">Finalizar</string>
+    <string name="store_step_connect">Conectar</string>
+    <string name="store_step_download">Descargar</string>
+    <string name="store_step_verify">Verificar</string>
+    <string name="store_token_copied">Token CLI copiado al portapapeles</string>
+    <string name="store_cmd_copied">Comando CLI copiado al portapapeles</string>
+    <string name="store_copy_cli_cmd">Copiar comando CLI</string>
+    <string name="store_share_token">Compartir token</string>
+    <string name="store_open_link">Abrir enlace</string>
+    <string name="store_done">Listo</string>
+    <string name="store_id_copied">ID de almacenamiento copiado</string>
+    <string name="store_downloads_one">1 descarga</string>
+    <string name="store_downloads_many">%1$d descargas</string>
+    <string name="store_result_empty_error">La subida no devolvió un enlace ni un token CLI válido. Revisa tu conexión o la URL del almacén e inténtalo de nuevo.</string>
+    <string name="store_browser_link_qr_title">QR del enlace</string>
+    <string name="store_cli_token_qr_title">QR del token CLI</string>
+    <string name="history_expand">Expandir</string>
+    <string name="history_collapse">Contraer</string>
+    <string name="store_large_file_hint">Los archivos de más de 25 MB pueden subir lentamente o atascarse en el servidor público. El modo Directo es más rápido para archivos grandes.</string>
+    <string name="store_switch_to_direct">Usar Directo</string>
+    <string name="store_upload_slow_notice">Está tardando más de lo habitual: el servidor público puede estar ocupado o lento con archivos grandes. Puedes seguir esperando, cancelar o probar el modo Directo.</string>
 </resources>

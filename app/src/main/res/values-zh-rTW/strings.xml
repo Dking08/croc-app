@@ -524,4 +524,39 @@
     <string name="transfer_verify_words_subtitle">連線前請確認對方裝置以相同順序顯示這兩個驗證詞。</string>
     <string name="history_more_files_badge">+%1$d</string>
     <string name="history_batch_files_count">此次傳輸包含 %1$d 個檔案</string>
+
+    <!-- Store progress, results & history (v6.7.2) -->
+    <string name="store_stage_preparing">正在準備上傳…</string>
+    <string name="store_stage_hashing">正在雜湊驗證檔案…</string>
+    <string name="store_stage_reserving">正在預留加密儲存空間…</string>
+    <string name="store_stage_manifest">正在上傳加密清單…</string>
+    <string name="store_stage_uploading">正在上傳至安全儲存…</string>
+    <string name="store_stage_finalizing">正在完成儲存中轉…</string>
+    <string name="store_stage_finalizing_sub">正在產生可分享的瀏覽器連結與 CLI 權杖</string>
+    <string name="store_stage_connecting">正在連線安全儲存…</string>
+    <string name="store_stage_downloading">正在下載儲存檔案…</string>
+    <string name="store_stage_verifying">正在驗證下載…</string>
+    <string name="store_step_encrypt">加密</string>
+    <string name="store_step_upload">上傳</string>
+    <string name="store_step_finalize">完成</string>
+    <string name="store_step_connect">連線</string>
+    <string name="store_step_download">下載</string>
+    <string name="store_step_verify">驗證</string>
+    <string name="store_token_copied">CLI 權杖已複製到剪貼簿</string>
+    <string name="store_cmd_copied">CLI 指令已複製到剪貼簿</string>
+    <string name="store_copy_cli_cmd">複製 CLI 指令</string>
+    <string name="store_share_token">分享權杖</string>
+    <string name="store_open_link">開啟連結</string>
+    <string name="store_done">完成</string>
+    <string name="store_id_copied">儲存 ID 已複製</string>
+    <string name="store_downloads_one">1 次下載</string>
+    <string name="store_downloads_many">%1$d 次下載</string>
+    <string name="store_result_empty_error">儲存上傳未傳回有效的分享連結或 CLI 權杖。請檢查網路或 Store URL 後重試。</string>
+    <string name="store_browser_link_qr_title">儲存連結 QR</string>
+    <string name="store_cli_token_qr_title">CLI 權杖 QR</string>
+    <string name="history_expand">展開</string>
+    <string name="history_collapse">收合</string>
+    <string name="store_large_file_hint">超過 25 MB 的檔案在公共儲存伺服器上可能會變慢或卡住。大檔案建議使用直傳模式。</string>
+    <string name="store_switch_to_direct">改用直傳</string>
+    <string name="store_upload_slow_notice">耗時比平時更長 — 公共儲存伺服器可能繁忙或處理大檔案較慢。你可以繼續等待、取消或嘗試直傳模式。</string>
 </resources>

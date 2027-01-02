@@ -524,4 +524,39 @@
     <string name="transfer_verify_words_subtitle">连接前请确认对方设备以相同顺序显示这两个验证词。</string>
     <string name="history_more_files_badge">+%1$d</string>
     <string name="history_batch_files_count">此次传输包含 %1$d 个文件</string>
+
+    <!-- Store progress, results & history (v6.7.2) -->
+    <string name="store_stage_preparing">正在准备上传…</string>
+    <string name="store_stage_hashing">正在校验文件哈希…</string>
+    <string name="store_stage_reserving">正在预留加密存储空间…</string>
+    <string name="store_stage_manifest">正在上传加密清单…</string>
+    <string name="store_stage_uploading">正在上传至安全存储…</string>
+    <string name="store_stage_finalizing">正在完成存储中转…</string>
+    <string name="store_stage_finalizing_sub">正在生成可分享的浏览器链接和 CLI 令牌</string>
+    <string name="store_stage_connecting">正在连接安全存储…</string>
+    <string name="store_stage_downloading">正在下载存储文件…</string>
+    <string name="store_stage_verifying">正在验证下载…</string>
+    <string name="store_step_encrypt">加密</string>
+    <string name="store_step_upload">上传</string>
+    <string name="store_step_finalize">完成</string>
+    <string name="store_step_connect">连接</string>
+    <string name="store_step_download">下载</string>
+    <string name="store_step_verify">验证</string>
+    <string name="store_token_copied">CLI 令牌已复制到剪贴板</string>
+    <string name="store_cmd_copied">CLI 命令已复制到剪贴板</string>
+    <string name="store_copy_cli_cmd">复制 CLI 命令</string>
+    <string name="store_share_token">分享令牌</string>
+    <string name="store_open_link">打开链接</string>
+    <string name="store_done">完成</string>
+    <string name="store_id_copied">存储 ID 已复制</string>
+    <string name="store_downloads_one">1 次下载</string>
+    <string name="store_downloads_many">%1$d 次下载</string>
+    <string name="store_result_empty_error">存储上传未返回有效的分享链接或 CLI 令牌。请检查网络或 Store URL 后重试。</string>
+    <string name="store_browser_link_qr_title">存储链接二维码</string>
+    <string name="store_cli_token_qr_title">CLI 令牌二维码</string>
+    <string name="history_expand">展开</string>
+    <string name="history_collapse">收起</string>
+    <string name="store_large_file_hint">超过 25 MB 的文件在公共存储服务器上可能会变慢或卡住。大文件建议使用直传模式。</string>
+    <string name="store_switch_to_direct">改用直传</string>
+    <string name="store_upload_slow_notice">耗时比平时更长 — 公共存储服务器可能繁忙或处理大文件较慢。你可以继续等待、取消或尝试直传模式。</string>
 </resources>

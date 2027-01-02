@@ -480,7 +480,7 @@
     <string name="guide_how_receive_step1">1. Open the Receive tab and enter the code given by sender, or tap the QR scanner.</string>
     <string name="guide_how_receive_step2">2. Tap Receive to accept. Files are saved to your chosen download folder configured in Settings.</string>
     <string name="guide_how_store_title">Store Mode (Pickup Anytime)</string>
-    <string name="guide_how_store_step1">1. Tap \"Store\" at the bottom of the Send tab. Select lifetime and download limit.</string>
+    <string name="guide_how_store_step1">1. Select \"Store\" at the top of the Send tab. Choose lifetime and download limit.</string>
     <string name="guide_how_store_step2">2. Upload files and share the generated getcroc.com download link or CLI token with the receiver.</string>
 
     <string name="guide_sec_basics_title">How croc Works</string>
@@ -583,4 +583,39 @@
     <string name="local_picker_folder_items_one">%1$d item</string>
     <string name="local_picker_folder_items_many">%1$d items</string>
     <string name="local_picker_sidebar_title">Locations</string>
+
+    <!-- Store progress, results & history (v6.7.2) -->
+    <string name="store_stage_preparing">Preparing upload…</string>
+    <string name="store_stage_hashing">Hashing files…</string>
+    <string name="store_stage_reserving">Reserving encrypted storage…</string>
+    <string name="store_stage_manifest">Uploading encrypted manifest…</string>
+    <string name="store_stage_uploading">Uploading to secure store…</string>
+    <string name="store_stage_finalizing">Finalizing stored transfer…</string>
+    <string name="store_stage_finalizing_sub">Generating shareable browser link and CLI token</string>
+    <string name="store_stage_connecting">Connecting to secure store…</string>
+    <string name="store_stage_downloading">Downloading stored files…</string>
+    <string name="store_stage_verifying">Verifying download…</string>
+    <string name="store_step_encrypt">Encrypt</string>
+    <string name="store_step_upload">Upload</string>
+    <string name="store_step_finalize">Finalize</string>
+    <string name="store_step_connect">Connect</string>
+    <string name="store_step_download">Download</string>
+    <string name="store_step_verify">Verify</string>
+    <string name="store_token_copied">CLI token copied to clipboard</string>
+    <string name="store_cmd_copied">CLI command copied to clipboard</string>
+    <string name="store_copy_cli_cmd">Copy CLI Cmd</string>
+    <string name="store_share_token">Share Token</string>
+    <string name="store_open_link">Open Link</string>
+    <string name="store_done">Done</string>
+    <string name="store_id_copied">Store ID copied to clipboard</string>
+    <string name="store_downloads_one">1 download</string>
+    <string name="store_downloads_many">%1$d downloads</string>
+    <string name="store_result_empty_error">Stored upload did not return a shareable link or CLI token. Check your connection or Store URL and try again.</string>
+    <string name="store_browser_link_qr_title">Store Link QR</string>
+    <string name="store_cli_token_qr_title">CLI Token QR</string>
+    <string name="history_expand">Expand</string>
+    <string name="history_collapse">Collapse</string>
+    <string name="store_large_file_hint">Files over 25 MB may upload slowly or stall on the public store server. Direct mode is faster for large files.</string>
+    <string name="store_switch_to_direct">Use Direct</string>
+    <string name="store_upload_slow_notice">Taking longer than usual — the public store server may be busy or slow with larger files. You can keep waiting, cancel, or try Direct mode.</string>
 </resources>

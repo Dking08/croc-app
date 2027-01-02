@@ -524,4 +524,39 @@
     <string name="transfer_verify_words_subtitle">कनेक्ट करने से पहले पुष्टि करें कि दूसरे डिवाइस पर ये दोनों शब्द इसी क्रम में दिखाई दे रहे हैं।</string>
     <string name="history_more_files_badge">+%1$d</string>
     <string name="history_batch_files_count">ट्रांसफ़र में %1$d फ़ाइलें</string>
+
+    <!-- Store progress, results & history (v6.7.2) -->
+    <string name="store_stage_preparing">अपलोड तैयार किया जा रहा है…</string>
+    <string name="store_stage_hashing">फ़ाइलें हैश की जा रही हैं…</string>
+    <string name="store_stage_reserving">एन्क्रिप्टेड स्टोरेज आरक्षित किया जा रहा है…</string>
+    <string name="store_stage_manifest">एन्क्रिप्टेड मैनिफ़ेस्ट अपलोड हो रहा है…</string>
+    <string name="store_stage_uploading">सुरक्षित स्टोर पर अपलोड हो रहा है…</string>
+    <string name="store_stage_finalizing">स्टोर ट्रांसफ़र अंतिम रूप ले रहा है…</string>
+    <string name="store_stage_finalizing_sub">साझा करने योग्य ब्राउज़र लिंक और CLI टोकन बनाया जा रहा है</string>
+    <string name="store_stage_connecting">सुरक्षित स्टोर से कनेक्ट हो रहा है…</string>
+    <string name="store_stage_downloading">स्टोर की गई फ़ाइलें डाउनलोड हो रही हैं…</string>
+    <string name="store_stage_verifying">डाउनलोड सत्यापित किया जा रहा है…</string>
+    <string name="store_step_encrypt">एन्क्रिप्ट</string>
+    <string name="store_step_upload">अपलोड</string>
+    <string name="store_step_finalize">अंतिम</string>
+    <string name="store_step_connect">कनेक्ट</string>
+    <string name="store_step_download">डाउनलोड</string>
+    <string name="store_step_verify">सत्यापन</string>
+    <string name="store_token_copied">CLI टोकन कॉपी हो गया</string>
+    <string name="store_cmd_copied">CLI कमांड कॉपी हो गया</string>
+    <string name="store_copy_cli_cmd">CLI कमांड कॉपी करें</string>
+    <string name="store_share_token">टोकन साझा करें</string>
+    <string name="store_open_link">लिंक खोलें</string>
+    <string name="store_done">हो गया</string>
+    <string name="store_id_copied">स्टोर ID कॉपी हो गया</string>
+    <string name="store_downloads_one">1 डाउनलोड</string>
+    <string name="store_downloads_many">%1$d डाउनलोड</string>
+    <string name="store_result_empty_error">स्टोर अपलोड से कोई मान्य लिंक या CLI टोकन नहीं मिला। अपना कनेक्शन या Store URL जांचें और पुनः प्रयास करें।</string>
+    <string name="store_browser_link_qr_title">स्टोर लिंक QR</string>
+    <string name="store_cli_token_qr_title">CLI टोकन QR</string>
+    <string name="history_expand">विस्तार करें</string>
+    <string name="history_collapse">समेटें</string>
+    <string name="store_large_file_hint">25 MB से बड़ी फ़ाइलें सार्वजनिक स्टोर सर्वर पर धीमी हो सकती हैं या अटक सकती हैं। बड़ी फ़ाइलों के लिए Direct मोड तेज़ है।</string>
+    <string name="store_switch_to_direct">Direct चुनें</string>
+    <string name="store_upload_slow_notice">सामान्य से अधिक समय लग रहा है — सार्वजनिक स्टोर सर्वर व्यस्त हो सकता है। आप प्रतीक्षा जारी रख सकते हैं, रद्द कर सकते हैं या Direct मोड आज़मा सकते हैं।</string>
 </resources>
