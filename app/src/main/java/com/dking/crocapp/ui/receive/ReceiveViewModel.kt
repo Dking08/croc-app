@@ -10,6 +10,7 @@ import com.dking.crocapp.croc.CrocBinaryManager
 import com.dking.crocapp.croc.CrocEngine
 import com.dking.crocapp.croc.CrocProcess
 import com.dking.crocapp.croc.CrocTransferState
+import com.dking.crocapp.croc.StoreShareParser
 import com.dking.crocapp.data.db.TransferHistory
 import com.dking.crocapp.data.db.TransferStatus
 import com.dking.crocapp.data.db.TransferType
@@ -256,7 +257,8 @@ class ReceiveViewModel(application: Application) : AndroidViewModel(application)
         receivedFiles: List<ReceivedFile>
     ) {
         val code = _uiState.value.codePhrase
-        val isStore = crocProcess.isStoredToken(code)
+        val parsedShare = StoreShareParser.parse(code)
+        val isStore = parsedShare != null || crocProcess.isStoredToken(code)
         if (state.isTextTransfer || receivedFiles.isEmpty()) {
             app.database.transferHistoryDao().insert(
                 TransferHistory(
@@ -265,6 +267,9 @@ class ReceiveViewModel(application: Application) : AndroidViewModel(application)
                     fileName = state.fileNames.firstOrNull() ?: "text",
                     fileSize = state.totalBytes,
                     isStored = isStore,
+                    storeId = parsedShare?.storeId,
+                    storeLink = parsedShare?.browserLink,
+                    storeToken = parsedShare?.cliToken,
                     status = TransferStatus.COMPLETED
                 )
             )
@@ -282,6 +287,9 @@ class ReceiveViewModel(application: Application) : AndroidViewModel(application)
                     mimeType = file.mimeType,
                     savedLocation = file.savedLocation,
                     isStored = isStore,
+                    storeId = parsedShare?.storeId,
+                    storeLink = parsedShare?.browserLink,
+                    storeToken = parsedShare?.cliToken,
                     status = TransferStatus.COMPLETED
                 )
             )

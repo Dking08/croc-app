@@ -165,6 +165,7 @@ fun ReceiveScreen(
 
     val isTransferActive = uiState.transferState is CrocTransferState.Preparing ||
             uiState.transferState is CrocTransferState.WaitingForPeer ||
+            uiState.transferState is CrocTransferState.StoreProgress ||
             uiState.transferState is CrocTransferState.Transferring
     val isTransferFinished = uiState.transferState is CrocTransferState.Completed ||
             uiState.transferState is CrocTransferState.Error ||
@@ -182,6 +183,7 @@ fun ReceiveScreen(
     // Animated progress for the code card border
     val transferProgress = when (val state = uiState.transferState) {
         is CrocTransferState.Transferring -> state.fileCountProgress
+        is CrocTransferState.StoreProgress -> if (state.hasDeterminateProgress) state.progress else 0f
         is CrocTransferState.Completed -> 1f
         else -> 0f
     }

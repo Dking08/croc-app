@@ -85,6 +85,15 @@ class SendViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(SendUiState())
     val uiState: StateFlow<SendUiState> = _uiState.asStateFlow()
     private var replaceFilesOnNextPick = false
+    private var isStartingTransfer = false
+    private var userCustomizedStoreExpiration = false
+    private var userCustomizedStoreDownloads = false
+
+    private fun isActiveTransferState(state: CrocTransferState): Boolean =
+        state is CrocTransferState.Preparing ||
+            state is CrocTransferState.WaitingForPeer ||
+            state is CrocTransferState.Transferring ||
+            state is CrocTransferState.StoreProgress
 
     init {
         viewModelScope.launch {
@@ -101,9 +110,11 @@ class SendViewModel(application: Application) : AndroidViewModel(application) {
                     saveStoreToHistory(state)
                     StorageCleaner.cleanSendStaging(getApplication<CrocApp>())
                 } else if (state is CrocTransferState.Error || state is CrocTransferState.Cancelled) {
-                    replaceFilesOnNextPick = true
-                    if (_uiState.value.sendMode != SendMode.FOLDER) {
-                        StorageCleaner.cleanSendStaging(getApplication<CrocApp>())
+                    if (!isStartingTransfer) {
+                        replaceFilesOnNextPick = true
+                        if (_uiState.value.sendMode != SendMode.FOLDER) {
+                            StorageCleaner.cleanSendStaging(getApplication<CrocApp>())
+                        }
                     }
                 }
             }
@@ -118,8 +129,8 @@ class SendViewModel(application: Application) : AndroidViewModel(application) {
                         } else state.codePhrase,
                         defaultCodePhrase = prefs.defaultCodePhrase,
                         savedCodePhrases = prefs.savedCodePhrases,
-                        storeExpiration = state.storeExpiration.ifBlank { prefs.defaultStoreExpiration },
-                        storeDownloads = if (state.storeDownloads == 1) prefs.defaultStoreDownloads else state.storeDownloads
+                        storeExpiration = if (!userCustomizedStoreExpiration) prefs.defaultStoreExpiration else state.storeExpiration,
+                        storeDownloads = if (!userCustomizedStoreDownloads) prefs.defaultStoreDownloads else state.storeDownloads
                     )
                 }
             }
@@ -390,10 +401,12 @@ class SendViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setStoreExpiration(expiration: String) {
+        userCustomizedStoreExpiration = true
         _uiState.update { it.copy(storeExpiration = expiration) }
     }
 
     fun setStoreDownloads(downloads: Int) {
+        userCustomizedStoreDownloads = true
         _uiState.update { it.copy(storeDownloads = downloads) }
     }
 
@@ -422,6 +435,7 @@ class SendViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startSend(engine: CrocEngine? = null) {
+        if (isStartingTransfer || isActiveTransferState(_uiState.value.transferState)) return
         replaceFilesOnNextPick = false
         viewModelScope.launch {
             val state = _uiState.value
@@ -441,33 +455,60 @@ class SendViewModel(application: Application) : AndroidViewModel(application) {
 
             _uiState.update { it.copy(activeEngine = targetEngine) }
 
-            // Always reset before starting a new transfer
-            crocProcess.reset()
-            kotlinx.coroutines.delay(50)
+            isStartingTransfer = true
+            val stagedPaths: List<String>
+            val stagingError: String?
+            try {
+                // Always reset before starting a new transfer; isStartingTransfer guards
+                // the state collector from racing with StorageCleaner.cleanSendStaging().
+                crocProcess.reset()
+                kotlinx.coroutines.delay(50)
 
-            if (isStore) {
-                val filePaths = when (state.sendMode) {
-                    SendMode.FILES -> copyFilesToInternal(state.selectedFiles)
-                    SendMode.FOLDER -> {
-                        state.selectedFolderPath?.let { folderPath ->
+                val stagingResult = when {
+                    isStore && state.sendMode == SendMode.FILES -> copyFilesToInternal(state.selectedFiles)
+                    isStore && state.sendMode == SendMode.FOLDER -> {
+                        val files = state.selectedFolderPath?.let { folderPath ->
                             val folder = File(folderPath)
                             if (folder.exists()) {
                                 folder.walkTopDown().filter { it.isFile }.map { it.absolutePath }.toList()
                             } else emptyList()
                         } ?: emptyList()
+                        if (files.isEmpty()) Result.failure(IllegalStateException("Selected folder contains no files."))
+                        else Result.success(files)
                     }
-                    SendMode.TEXT -> {
-                        val context = getApplication<CrocApp>()
-                        val textFile = File(context.cacheDir, "croc-send/message.txt").apply {
-                            parentFile?.mkdirs()
-                            writeText(state.textToSend)
+                    isStore && state.sendMode == SendMode.TEXT -> withContext(Dispatchers.IO) {
+                        runCatching {
+                            val context = getApplication<CrocApp>()
+                            val textFile = File(context.cacheDir, "croc-send/message.txt").apply {
+                                parentFile?.mkdirs()
+                                writeText(state.textToSend)
+                            }
+                            listOf(textFile.absolutePath)
                         }
-                        listOf(textFile.absolutePath)
                     }
+                    !isStore && state.sendMode == SendMode.FILES -> copyFilesToInternal(state.selectedFiles)
+                    !isStore && state.sendMode == SendMode.FOLDER -> {
+                        val folderPath = state.selectedFolderPath
+                        if (folderPath != null) Result.success(listOf(folderPath))
+                        else Result.failure(IllegalStateException("No folder selected."))
+                    }
+                    else -> Result.success(emptyList())
                 }
-                if (filePaths.isNotEmpty()) {
+                stagedPaths = stagingResult.getOrElse { emptyList() }
+                stagingError = stagingResult.exceptionOrNull()?.message
+            } finally {
+                isStartingTransfer = false
+            }
+
+            if (stagingError != null) {
+                _uiState.update { it.copy(transferState = CrocTransferState.Error(stagingError)) }
+                return@launch
+            }
+
+            if (isStore) {
+                if (stagedPaths.isNotEmpty()) {
                     crocProcess.sendStore(
-                        filePaths = filePaths,
+                        filePaths = stagedPaths,
                         expiration = state.storeExpiration,
                         downloads = state.storeDownloads
                     )
@@ -482,15 +523,13 @@ class SendViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 SendMode.FILES -> {
-                    if (state.selectedFiles.isNotEmpty()) {
-                        val filePaths = copyFilesToInternal(state.selectedFiles)
-                        crocProcess.send(filePaths, state.codePhrase, engine = targetEngine)
+                    if (stagedPaths.isNotEmpty()) {
+                        crocProcess.send(stagedPaths, state.codePhrase, engine = targetEngine)
                     }
                 }
                 SendMode.FOLDER -> {
-                    val folderPath = state.selectedFolderPath
-                    if (folderPath != null) {
-                        crocProcess.send(listOf(folderPath), state.codePhrase, engine = targetEngine)
+                    if (stagedPaths.isNotEmpty()) {
+                        crocProcess.send(stagedPaths, state.codePhrase, engine = targetEngine)
                     }
                 }
             }
@@ -536,33 +575,59 @@ class SendViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun copyFilesToInternal(files: List<SelectedFile>): List<String> {
-        val context = getApplication<CrocApp>()
-        val sendDir = File(context.cacheDir, "croc-send").apply {
-            if (exists()) deleteRecursively()
-            mkdirs()
-        }
-        return files.map { file ->
-            val dest = File(sendDir, file.name)
-            context.contentResolver.openInputStream(file.uri)?.use { input ->
-                FileOutputStream(dest).use { output ->
-                    input.copyTo(output)
+    private suspend fun copyFilesToInternal(files: List<SelectedFile>): Result<List<String>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val context = getApplication<CrocApp>()
+                val sendDir = File(context.cacheDir, "croc-send").apply {
+                    if (exists()) deleteRecursively()
+                    mkdirs()
+                }
+                val usedNames = mutableSetOf<String>()
+                files.map { file ->
+                    val rawName = File(file.name).name.ifBlank { "file" }
+                    val uniqueName = allocateUniqueFileName(rawName, usedNames)
+                    usedNames.add(uniqueName)
+                    val dest = File(sendDir, uniqueName)
+                    val input = context.contentResolver.openInputStream(file.uri)
+                        ?: throw IllegalStateException("Could not read selected file: ${file.name}")
+                    input.use { stream ->
+                        FileOutputStream(dest).use { output ->
+                            stream.copyTo(output)
+                        }
+                    }
+                    if (!dest.exists()) {
+                        throw IllegalStateException("Could not stage selected file: ${file.name}")
+                    }
+                    dest.absolutePath
                 }
             }
-            dest.absolutePath
+        }
+
+    private fun allocateUniqueFileName(baseName: String, usedNames: Set<String>): String {
+        if (baseName !in usedNames) return baseName
+        val dotIndex = baseName.lastIndexOf('.')
+        val stem = if (dotIndex > 0) baseName.substring(0, dotIndex) else baseName
+        val ext = if (dotIndex > 0) baseName.substring(dotIndex) else ""
+        var counter = 1
+        while (true) {
+            val candidate = "$stem ($counter)$ext"
+            if (candidate !in usedNames) return candidate
+            counter++
         }
     }
 
     private suspend fun saveStoreToHistory(state: CrocTransferState.StoreCompleted) {
+        if (state.browserLink.isBlank() && state.cliToken.isBlank()) return
         val uiState = _uiState.value
         val displayFileName = when (uiState.sendMode) {
             SendMode.FILES -> uiState.selectedFiles.joinToString(", ") { it.name }.ifBlank { state.fileNames.joinToString(", ") }
             SendMode.FOLDER -> uiState.selectedFolderName ?: "folder"
             SendMode.TEXT -> "text message"
         }
-        val totalSize = if (uiState.selectedBytes > 0L) uiState.selectedBytes
-        else if (uiState.selectedFolderSize > 0L) uiState.selectedFolderSize
-        else state.totalBytes
+        val totalSize = uiState.selectedBytes.takeIf { it > 0L }
+            ?: uiState.selectedFolderSize.takeIf { it > 0L }
+            ?: state.totalBytes
 
         app.database.transferHistoryDao().insert(
             TransferHistory(

@@ -169,6 +169,7 @@ import com.dking.crocapp.ui.components.CrocVerificationDialog
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dking.crocapp.R
 import com.dking.crocapp.croc.CrocTransferState
+import com.dking.crocapp.croc.StoreStage
 import com.dking.crocapp.ui.components.ExpressiveCircularProgressGauge
 import com.dking.crocapp.ui.components.LocalFilePickerDialog
 import com.dking.crocapp.ui.components.LocalPickerMode
@@ -204,6 +205,7 @@ fun QuickScreen(
 
     val isTransferActive = uiState.transferState is CrocTransferState.Preparing ||
         uiState.transferState is CrocTransferState.WaitingForPeer ||
+        uiState.transferState is CrocTransferState.StoreProgress ||
         uiState.transferState is CrocTransferState.Transferring
     val isTransferFinished = uiState.transferState is CrocTransferState.Completed ||
         uiState.transferState is CrocTransferState.Error ||
@@ -650,8 +652,11 @@ private fun TransferStatusSection(
     val isError = state is CrocTransferState.Error
     val isCompleted = state is CrocTransferState.Completed
     val isCancelled = state is CrocTransferState.Cancelled
-    val isTransferring = state is CrocTransferState.Transferring
-    val isWaitingOrPrep = state is CrocTransferState.Preparing || state is CrocTransferState.WaitingForPeer
+    val isTransferring = state is CrocTransferState.Transferring ||
+        (state is CrocTransferState.StoreProgress && state.hasDeterminateProgress)
+    val isWaitingOrPrep = state is CrocTransferState.Preparing ||
+        state is CrocTransferState.WaitingForPeer ||
+        (state is CrocTransferState.StoreProgress && !state.hasDeterminateProgress)
     val isFinished = isCompleted || isError || state is CrocTransferState.LegacyFallbackAvailable || isCancelled
 
     val isExcludedFromRetry = if (state is CrocTransferState.Error && isSending && onRetrySend != null) {
@@ -677,6 +682,7 @@ private fun TransferStatusSection(
     val statusBadge = when (state) {
         is CrocTransferState.Preparing -> "Preparing"
         is CrocTransferState.WaitingForPeer -> if (isSending) "Ready" else "Listening"
+        is CrocTransferState.StoreProgress -> "Store"
         is CrocTransferState.Transferring -> if (isSending) "Sending" else "Receiving"
         is CrocTransferState.Completed -> if (isSending) "Sent" else "Complete"
         is CrocTransferState.Error -> "Failed"
@@ -831,9 +837,19 @@ private fun TransferStatusSection(
 
                     "TRANSFERRING" -> {
                         val txState = state as? CrocTransferState.Transferring
-                        if (txState != null) {
+                        val spState = state as? CrocTransferState.StoreProgress
+                        val progress = txState?.progress ?: spState?.progress ?: 0f
+                        val progressPct = txState?.progressPercent ?: spState?.progressPercent ?: 0
+                        val fileName = txState?.fileName ?: spState?.fileName ?: ""
+                        val bytesDone = txState?.bytesTransferred ?: spState?.bytesTransferred ?: 0L
+                        val bytesTotal = txState?.totalBytes ?: spState?.totalBytes ?: 0L
+                        val totalFiles = txState?.totalFiles ?: 1
+                        val currentFile = txState?.currentFile ?: 1
+                        val speedBytesPerSec = txState?.speedBytesPerSec ?: spState?.speedBytesPerSec ?: 0L
+                        val etaSeconds = txState?.etaSeconds ?: spState?.etaSeconds ?: 0
+                        if (txState != null || spState != null) {
                             val animatedProgress by animateFloatAsState(
-                                targetValue = txState.progress,
+                                targetValue = progress,
                                 animationSpec = spring(stiffness = Spring.StiffnessLow),
                                 label = "heroRingProgress"
                             )
@@ -854,16 +870,16 @@ private fun TransferStatusSection(
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text(
-                                            text = "${txState.progressPercent}%",
+                                            text = "$progressPct%",
                                             style = MaterialTheme.typography.displaySmall.copy(
                                                 fontFeatureSettings = "tnum"
                                             ),
                                             fontWeight = FontWeight.ExtraBold,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
-                                        if (txState.totalFiles > 1) {
+                                        if (totalFiles > 1) {
                                             Text(
-                                                text = "${txState.currentFile} / ${txState.totalFiles}",
+                                                text = "$currentFile / $totalFiles",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -877,7 +893,7 @@ private fun TransferStatusSection(
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = txState.fileName.ifBlank { "Transferring..." },
+                                        text = fileName.ifBlank { "Transferring..." },
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
@@ -885,7 +901,7 @@ private fun TransferStatusSection(
                                         textAlign = TextAlign.Center
                                     )
                                     Text(
-                                        text = "${formatBytes(txState.bytesTransferred)} of ${formatBytes(txState.totalBytes)}",
+                                        text = "${formatBytes(bytesDone)} of ${formatBytes(bytesTotal)}",
                                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -897,17 +913,17 @@ private fun TransferStatusSection(
                                 ) {
                                     QuickMetricTile(
                                         label = "Transferred",
-                                        value = "${formatBytes(txState.bytesTransferred)} / ${formatBytes(txState.totalBytes)}",
+                                        value = "${formatBytes(bytesDone)} / ${formatBytes(bytesTotal)}",
                                         modifier = Modifier.weight(1.25f)
                                     )
                                     QuickMetricTile(
                                         label = "Speed",
-                                        value = formatSpeed(txState.speedBytesPerSec),
+                                        value = formatSpeed(speedBytesPerSec),
                                         modifier = Modifier.weight(1f)
                                     )
                                     QuickMetricTile(
                                         label = "ETA",
-                                        value = formatEta(txState.etaSeconds),
+                                        value = formatEta(etaSeconds),
                                         modifier = Modifier.weight(0.7f)
                                     )
                                 }
@@ -1705,6 +1721,17 @@ private fun quickTransferTitle(state: CrocTransferState, isSending: Boolean): St
     return when (state) {
         is CrocTransferState.Preparing -> if (isSending) stringResource(R.string.quick_preparing_send) else stringResource(R.string.quick_preparing_receive)
         is CrocTransferState.WaitingForPeer -> if (isSending) stringResource(R.string.quick_waiting_send) else stringResource(R.string.quick_waiting_receive)
+        is CrocTransferState.StoreProgress -> when (state.stage) {
+            StoreStage.CONNECTING -> stringResource(R.string.store_stage_connecting)
+            StoreStage.DOWNLOADING -> stringResource(R.string.store_stage_downloading)
+            StoreStage.VERIFYING -> stringResource(R.string.store_stage_verifying)
+            StoreStage.HASHING -> stringResource(R.string.store_stage_hashing)
+            StoreStage.RESERVING -> stringResource(R.string.store_stage_reserving)
+            StoreStage.UPLOADING_MANIFEST -> stringResource(R.string.store_stage_manifest)
+            StoreStage.UPLOADING -> stringResource(R.string.store_stage_uploading)
+            StoreStage.FINALIZING -> stringResource(R.string.store_stage_finalizing)
+            StoreStage.PREPARING -> stringResource(R.string.store_stage_preparing)
+        }
         is CrocTransferState.Transferring -> if (isSending) stringResource(R.string.quick_transferring_send) else stringResource(R.string.quick_transferring_receive)
         is CrocTransferState.Completed -> if (isSending) stringResource(R.string.quick_completed_send) else stringResource(R.string.quick_completed_receive)
         is CrocTransferState.LegacyFallbackAvailable -> stringResource(R.string.transfer_legacy_fallback_title)
@@ -1726,6 +1753,7 @@ private fun quickTransferSubtitle(
             if (isSending) stringResource(R.string.quick_sub_waiting_send)
             else stringResource(R.string.quick_sub_waiting_receive)
         }
+        is CrocTransferState.StoreProgress -> state.fileName.ifBlank { state.detail }
         is CrocTransferState.Transferring -> {
             if (isSending) stringResource(R.string.quick_sub_transferring_send, state.fileName)
             else stringResource(R.string.quick_sub_transferring_receive)

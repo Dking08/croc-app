@@ -73,7 +73,78 @@ class CrocProcess(
         private val ansiEscapeRegex = Regex("""\u001B\[[0-9;]*[A-Za-z]""")
         internal val bannerBorderRegex = Regex("""^\+-{3,}\+$""")
 
-        internal fun stripAnsi(line: String): String = ansiEscapeRegex.replace(line, "")
+        internal fun stripAnsi(line: String): String = StoreShareParser.stripAnsi(line)
+
+        internal fun parseExpirationDurationMillis(exp: String): Long {
+            val trimmed = exp.trim().lowercase()
+            val value = trimmed.dropLast(1).toLongOrNull() ?: return 86_400_000L
+            return when (trimmed.takeLast(1)) {
+                "m" -> value * 60_000L
+                "h" -> value * 3_600_000L
+                "d" -> value * 86_400_000L
+                "w" -> value * 7 * 86_400_000L
+                else -> 86_400_000L
+            }
+        }
+
+        internal fun evaluateStoreResult(
+            result: ProcessResult,
+            fallbackExpiration: String,
+            fallbackDownloads: Int,
+            nowMs: Long = System.currentTimeMillis()
+        ): CrocTransferState {
+            if (result.exitCode != 0 || hasCliUsageExit(result.outputTail)) {
+                return CrocTransferState.Error(formatErrorMessage(result.exitCode, result.outputTail))
+            }
+
+            val share = StoreShareParser.extractFromOutput(
+                lines = result.outputTail,
+                existingBrowserLink = result.storeBrowserLink,
+                existingCliToken = result.storeCliToken,
+                existingStoreId = result.storeId
+            )
+
+            if (share == null) {
+                val diagnosticLine = result.outputTail
+                    .asReversed()
+                    .map { stripAnsi(it).trim() }
+                    .firstOrNull { line ->
+                        line.isNotBlank() &&
+                            !isBannerBoxLine(line) &&
+                            !isFallbackProgressLine(line) &&
+                            !line.startsWith("Hashing", ignoreCase = true) &&
+                            !line.startsWith("Uploading", ignoreCase = true) &&
+                            !line.startsWith("Reserving", ignoreCase = true) &&
+                            !line.startsWith("Finalizing", ignoreCase = true)
+                    }
+                val baseMessage =
+                    "Stored upload did not return a shareable link or CLI token. Check your connection or Store URL and try again."
+                return CrocTransferState.Error(
+                    if (diagnosticLine.isNullOrBlank()) baseMessage else "$baseMessage ($diagnosticLine)"
+                )
+            }
+
+            val expiresAt = result.storeExpiresAt.takeIf { it > 0L }
+                ?: StoreShareParser.parseExpirationTimestamp(result.storeRawExpiration).takeIf { it > 0L }
+                ?: (nowMs + parseExpirationDurationMillis(fallbackExpiration))
+            val downloadsLimit = if (result.storeDownloadsLimit > 0) {
+                result.storeDownloadsLimit
+            } else {
+                fallbackDownloads.coerceAtLeast(1)
+            }
+            val rawExpirationText = result.storeRawExpiration.ifBlank { fallbackExpiration }
+
+            return CrocTransferState.StoreCompleted(
+                browserLink = share.browserLink,
+                cliToken = share.cliToken,
+                storeId = share.storeId,
+                expiresAt = expiresAt,
+                fileNames = result.fileNames,
+                totalBytes = result.totalBytes,
+                rawExpirationText = rawExpirationText,
+                downloadsLimit = downloadsLimit
+            )
+        }
 
         internal fun isBannerBoxLine(line: String): Boolean {
             val trimmed = stripAnsi(line).trim()
@@ -248,12 +319,23 @@ class CrocProcess(
     private val tmpDir: File
         get() = File(context.cacheDir, "croc-tmp").also { it.mkdirs() }
 
-    fun isStoredToken(code: String?): Boolean {
-        if (code == null) return false
-        val trimmed = code.trim()
-        return trimmed.startsWith("croc-store-v1.") ||
-                ((trimmed.startsWith("http://") || trimmed.startsWith("https://")) && trimmed.contains("/s/"))
+    private val configDir: File
+        get() = File(homeDir, ".config/croc").also { it.mkdirs() }
+
+    private fun baseEnv(systemDns: List<String>, extraEnv: Map<String, String> = emptyMap()): Map<String, String> {
+        return buildMap {
+            put("HOME", homeDir.absolutePath)
+            put("TMPDIR", tmpDir.absolutePath)
+            put("CROC_CONFIG_DIR", configDir.absolutePath)
+            put("NO_COLOR", "1")
+            if (systemDns.isNotEmpty()) {
+                put("CROC_DNS", systemDns.joinToString(","))
+            }
+            putAll(extraEnv)
+        }
     }
+
+    fun isStoredToken(code: String?): Boolean = StoreShareParser.isStoredShare(code)
 
     private fun secretEnv(code: String?): Map<String, String> {
         if (code.isNullOrBlank()) return emptyMap()
@@ -526,7 +608,11 @@ class CrocProcess(
                 executeWithDnsFallback(
                     baseCommand = command,
                     workDir = outputDir,
-                    waitingState = CrocTransferState.WaitingForPeer(if (isStore) "Connecting to secure store..." else code),
+                    waitingState = if (isStore) {
+                        CrocTransferState.StoreProgress(stage = StoreStage.CONNECTING, isSending = false)
+                    } else {
+                        CrocTransferState.WaitingForPeer(code)
+                    },
                     extraEnv = secretEnv(code),
                     prefs = prefs,
                     opName = if (isStore) "ReceiveStore" else "Receive",
@@ -543,18 +629,6 @@ class CrocProcess(
     private var lastStoreExpiration: String = "1d"
     private var lastStoreDownloads: Int = 1
 
-    private fun parseExpirationDurationMillis(exp: String): Long {
-        val trimmed = exp.trim().lowercase()
-        val value = trimmed.dropLast(1).toLongOrNull() ?: return 86_400_000L
-        return when (trimmed.takeLast(1)) {
-            "m" -> value * 60_000L
-            "h" -> value * 3_600_000L
-            "d" -> value * 86_400_000L
-            "w" -> value * 7 * 86_400_000L
-            else -> 86_400_000L
-        }
-    }
-
     suspend fun sendStore(
         filePaths: List<String>,
         expiration: String = "1d",
@@ -565,7 +639,7 @@ class CrocProcess(
         lastStoreDownloads = downloads
         withContext(Dispatchers.IO) {
             try {
-                _state.value = CrocTransferState.Preparing
+                _state.value = CrocTransferState.StoreProgress(stage = StoreStage.PREPARING, isSending = true)
                 val prefs = prefsRepository.preferencesFlow.first()
                 // Store is only supported on CURRENT engine (croc v11+)
                 val binaryPath = binaryManager.getBinaryPath(CrocEngine.CURRENT)
@@ -573,7 +647,7 @@ class CrocProcess(
                 val effectiveStoreUrl = customStoreUrl?.takeIf { it.isNotBlank() }
                     ?: prefs.customStoreUrl.takeIf { it.isNotBlank() }
 
-                val command = mutableListOf(binaryPath, "--yes", "--ignore-stdin").apply {
+                val command = mutableListOf(binaryPath, "--yes", "--ignore-stdin", "--disable-clipboard").apply {
                     if (prefs.useInternalDns) add("--internal-dns")
                     add("store")
                     addProxyFlags(prefs)
@@ -589,16 +663,22 @@ class CrocProcess(
                     addAll(filePaths)
                 }
 
+                val stagedTotalBytes = filePaths.sumOf { File(it).length().coerceAtLeast(0L) }
                 executeWithDnsFallback(
                     baseCommand = command,
                     workDir = homeDir,
-                    waitingState = CrocTransferState.WaitingForPeer("Uploading to secure store..."),
+                    waitingState = CrocTransferState.StoreProgress(
+                        stage = StoreStage.PREPARING,
+                        totalBytes = stagedTotalBytes,
+                        isSending = true
+                    ),
                     extraEnv = emptyMap(),
                     prefs = prefs,
                     opName = "SendStore",
                     code = null,
                     engine = CrocEngine.CURRENT,
-                    initialFileNames = filePaths.map { File(it).name }
+                    initialFileNames = filePaths.map { File(it).name },
+                    initialTotalBytes = stagedTotalBytes
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "SendStore failed", e)
@@ -613,6 +693,7 @@ class CrocProcess(
                 val binaryPath = binaryManager.getBinaryPath(CrocEngine.CURRENT)
                 val prefs = prefsRepository.preferencesFlow.first()
                 val command = mutableListOf(binaryPath, "--yes", "--revoke", storeId.trim()).apply {
+                    if (prefs.useInternalDns) add("--internal-dns")
                     if (prefs.socks5Proxy.isNotBlank()) {
                         add("--socks5"); add(prefs.socks5Proxy)
                     }
@@ -622,23 +703,35 @@ class CrocProcess(
                 }
 
                 val systemDns = getSystemDnsServers()
-                val env = buildMap {
-                    put("HOME", homeDir.absolutePath)
-                    put("TMPDIR", tmpDir.absolutePath)
-                    if (systemDns.isNotEmpty()) {
-                        put("CROC_DNS", systemDns.joinToString(","))
-                    }
-                }
+                val env = baseEnv(systemDns)
 
-                val process = binaryManager.startProcess(
+                var process = binaryManager.startProcess(
                     command = command,
                     workDir = homeDir,
                     extraEnv = env,
                     engine = CrocEngine.CURRENT
                 ) ?: return@withContext Result.failure(Exception("Failed to start croc process"))
 
-                val output = process.inputStream.bufferedReader().readText()
-                val exitCode = waitForExitCode(process, timeoutMs = 15_000)
+                var output = stripAnsi(process.inputStream.bufferedReader().readText())
+                var exitCode = waitForExitCode(process, timeoutMs = 15_000)
+
+                val probeResult = ProcessResult(
+                    exitCode = exitCode,
+                    fileNames = emptyList(),
+                    totalBytes = 0L,
+                    outputTail = output.lines()
+                )
+                if (shouldRetryWithInternalDns(probeResult, CrocEngine.CURRENT, prefs.useInternalDns, command)) {
+                    addInternalDnsFlag(command)
+                    process = binaryManager.startProcess(
+                        command = command,
+                        workDir = homeDir,
+                        extraEnv = env,
+                        engine = CrocEngine.CURRENT
+                    ) ?: return@withContext Result.failure(Exception("Failed to start croc process"))
+                    output = stripAnsi(process.inputStream.bufferedReader().readText())
+                    exitCode = waitForExitCode(process, timeoutMs = 15_000)
+                }
 
                 if (exitCode == 0 || output.lowercase().contains("revoked")) {
                     Result.success(output.trim())
@@ -674,14 +767,20 @@ class CrocProcess(
         opName: String,
         code: String?,
         engine: CrocEngine,
-        initialFileNames: List<String> = emptyList()
+        initialFileNames: List<String> = emptyList(),
+        initialTotalBytes: Long = 0L
     ) {
         val isSending = opName.startsWith("Send")
+        val initialText = when (opName) {
+            "SendStore" -> "Uploading to secure store…"
+            "ReceiveStore" -> "Connecting to secure store…"
+            else -> if (isSending) "Preparing transfer…" else "Connecting to sender…"
+        }
         TransferService.startTransfer(
             context = context,
             transferId = serviceTransferId,
             isSending = isSending,
-            text = if (isSending) "Preparing transfer…" else "Connecting to sender…",
+            text = initialText,
             onCancel = { cancel() }
         )
         try {
@@ -694,7 +793,8 @@ class CrocProcess(
                 opName = opName,
                 code = code,
                 engine = engine,
-                initialFileNames = initialFileNames
+                initialFileNames = initialFileNames,
+                initialTotalBytes = initialTotalBytes
             )
         } finally {
             TransferService.stopTransfer(context, serviceTransferId)
@@ -710,8 +810,11 @@ class CrocProcess(
         opName: String,
         code: String?,
         engine: CrocEngine,
-        initialFileNames: List<String> = emptyList()
+        initialFileNames: List<String> = emptyList(),
+        initialTotalBytes: Long = 0L
     ) {
+        val isStoreOp = opName.endsWith("Store")
+        val isSendingOp = opName.startsWith("Send")
         val currentCommand = baseCommand.toMutableList()
         var currentEnv = extraEnv
         var currentWaitingState = waitingState
@@ -726,7 +829,17 @@ class CrocProcess(
             }
 
             Log.d(TAG, "$opName ($engine) attempt $attempt command: ${redactCommandForLog(currentCommand)}")
-            var result = runCommand(currentCommand, workDir, currentWaitingState, currentEnv, engine, initialFileNames)
+            var result = runCommand(
+                command = currentCommand,
+                workDir = workDir,
+                waitingState = currentWaitingState,
+                extraEnv = currentEnv,
+                engine = engine,
+                initialFileNames = initialFileNames,
+                isStoreOp = isStoreOp,
+                isSendingOp = isSendingOp,
+                initialTotalBytes = initialTotalBytes
+            )
             lastResult = result
 
             // Check cancelled state FIRST — cancel() may have been called while parseOutput was running.
@@ -750,7 +863,17 @@ class CrocProcess(
             if (shouldRetryWithInternalDns(result, engine, prefs.useInternalDns, currentCommand)) {
                 addInternalDnsFlag(currentCommand)
                 Log.w(TAG, "$opName ($engine) retry with --internal-dns: ${redactCommandForLog(currentCommand)}")
-                result = runCommand(currentCommand, workDir, currentWaitingState, currentEnv, engine, initialFileNames)
+                result = runCommand(
+                    command = currentCommand,
+                    workDir = workDir,
+                    waitingState = currentWaitingState,
+                    extraEnv = currentEnv,
+                    engine = engine,
+                    initialFileNames = initialFileNames,
+                    isStoreOp = isStoreOp,
+                    isSendingOp = isSendingOp,
+                    initialTotalBytes = initialTotalBytes
+                )
                 lastResult = result
 
                 if (_state.value is CrocTransferState.Cancelled || !coroutineContext.isActive) {
@@ -817,59 +940,41 @@ class CrocProcess(
         }
 
         val finalResult = lastResult ?: return
-        if (isSuccessfulTransfer(finalResult)) {
-            if (opName == "SendStore" || finalResult.storeBrowserLink.isNotBlank()) {
-                val effectiveStoreId = finalResult.storeId.ifBlank {
-                    if (finalResult.storeBrowserLink.contains("/s/")) {
-                        finalResult.storeBrowserLink.substringAfter("/s/").substringBefore("#").trim()
-                    } else ""
-                }
-                val calculatedExpiresAt = if (finalResult.storeExpiresAt > 0L) {
-                    finalResult.storeExpiresAt
-                } else {
-                    System.currentTimeMillis() + parseExpirationDurationMillis(lastStoreExpiration)
-                }
-                val effectiveDownloads = if (finalResult.storeDownloadsLimit > 0) finalResult.storeDownloadsLimit else lastStoreDownloads
-                val effectiveRawExpiration = finalResult.storeRawExpiration.ifBlank { lastStoreExpiration }
-
-                _state.value = CrocTransferState.StoreCompleted(
-                    browserLink = finalResult.storeBrowserLink,
-                    cliToken = finalResult.storeCliToken,
-                    storeId = effectiveStoreId,
-                    expiresAt = calculatedExpiresAt,
-                    fileNames = finalResult.fileNames,
-                    totalBytes = finalResult.totalBytes,
-                    rawExpirationText = effectiveRawExpiration,
-                    downloadsLimit = effectiveDownloads
-                )
-                val count = finalResult.fileNames.size.coerceAtLeast(1)
+        if (opName == "SendStore") {
+            val evaluated = evaluateStoreResult(finalResult, lastStoreExpiration, lastStoreDownloads)
+            _state.value = evaluated
+            if (evaluated is CrocTransferState.StoreCompleted) {
+                val count = evaluated.fileCount
                 TransferService.notifyCompleteIfBackground(
                     context = context,
                     title = "Store upload complete",
                     text = "$count item${if (count == 1) "" else "s"} encrypted and uploaded"
                 )
-            } else {
-                val totalCount = finalResult.totalFileCount.coerceAtLeast(finalResult.fileNames.size)
-                _state.value = CrocTransferState.Completed(
-                    fileNames = finalResult.fileNames,
-                    totalBytes = finalResult.totalBytes,
-                    peerIp = finalResult.peerIp,
-                    totalFileCount = totalCount,
-                    receivedText = finalResult.receivedText,
-                    durationMs = finalResult.durationMs
-                )
-                val isSend = opName.startsWith("Send")
-                TransferService.notifyCompleteIfBackground(
-                    context = context,
-                    title = if (isSend) "Transfer sent" else "Transfer received",
-                    text = if (finalResult.receivedText != null) {
-                        "Text message received"
-                    } else {
-                        val count = totalCount.coerceAtLeast(1)
-                        "$count file${if (count == 1) "" else "s"} ${if (isSend) "sent" else "saved"}"
-                    }
-                )
             }
+            return
+        }
+
+        if (isSuccessfulTransfer(finalResult)) {
+            val totalCount = finalResult.totalFileCount.coerceAtLeast(finalResult.fileNames.size)
+            _state.value = CrocTransferState.Completed(
+                fileNames = finalResult.fileNames,
+                totalBytes = finalResult.totalBytes,
+                peerIp = finalResult.peerIp,
+                totalFileCount = totalCount,
+                receivedText = finalResult.receivedText,
+                durationMs = finalResult.durationMs
+            )
+            val isSend = opName.startsWith("Send")
+            TransferService.notifyCompleteIfBackground(
+                context = context,
+                title = if (isSend) "Transfer sent" else "Transfer received",
+                text = if (finalResult.receivedText != null) {
+                    "Text message received"
+                } else {
+                    val count = totalCount.coerceAtLeast(1)
+                    "$count file${if (count == 1) "" else "s"} ${if (isSend) "sent" else "saved"}"
+                }
+            )
         } else {
             _state.value = CrocTransferState.Error(errorMessageFor(finalResult))
         }
@@ -881,17 +986,13 @@ class CrocProcess(
         waitingState: CrocTransferState,
         extraEnv: Map<String, String>,
         engine: CrocEngine,
-        initialFileNames: List<String> = emptyList()
+        initialFileNames: List<String> = emptyList(),
+        isStoreOp: Boolean = false,
+        isSendingOp: Boolean = true,
+        initialTotalBytes: Long = 0L
     ): ProcessResult {
         val systemDns = getSystemDnsServers()
-        val env = buildMap {
-            put("HOME", homeDir.absolutePath)
-            put("TMPDIR", tmpDir.absolutePath)
-            if (systemDns.isNotEmpty()) {
-                put("CROC_DNS", systemDns.joinToString(","))
-            }
-            putAll(extraEnv)
-        }
+        val env = baseEnv(systemDns, extraEnv)
         currentProcess = binaryManager.startProcess(
             command = command,
             workDir = workDir,
@@ -899,7 +1000,14 @@ class CrocProcess(
             engine = engine
         )
         _state.value = waitingState
-        return parseOutput(currentProcess!!, initialFileNames, engine)
+        return parseOutput(
+            process = currentProcess!!,
+            initialFileNames = initialFileNames,
+            engine = engine,
+            isStoreOp = isStoreOp,
+            isSendingOp = isSendingOp,
+            initialTotalBytes = initialTotalBytes
+        )
     }
 
     private fun redactCommandForLog(command: List<String>): String {
@@ -961,10 +1069,17 @@ class CrocProcess(
         }
     }
 
-    private suspend fun parseOutput(process: Process, initialFileNames: List<String>, engine: CrocEngine): ProcessResult {
+    private suspend fun parseOutput(
+        process: Process,
+        initialFileNames: List<String>,
+        engine: CrocEngine,
+        isStoreOp: Boolean = false,
+        isSendingOp: Boolean = true,
+        initialTotalBytes: Long = 0L
+    ): ProcessResult {
         val reader = BufferedReader(InputStreamReader(process.inputStream))
         val fileNames = initialFileNames.toMutableList()
-        var totalBytes = 0L
+        var totalBytes = initialTotalBytes
         var currentFileName = fileNames.firstOrNull() ?: ""
         var peerIp = ""
         var totalFilesFromProgress = fileNames.size
@@ -974,10 +1089,11 @@ class CrocProcess(
         val receivedTextLines = mutableListOf<String>()
         var isLegacyFallback = false
         var announcedCode = ""
-        var isStoreTransfer = false
+        var isStoreTransfer = isStoreOp
         var storeBrowserLink = ""
         var storeCliToken = ""
         var storeId = ""
+        var storeExpiresAt = 0L
         var storeRawExpiration = ""
         var storeDownloadsLimit = 0
         var nextIsBrowserLink = false
@@ -985,6 +1101,7 @@ class CrocProcess(
         var lastSpeedBytesPerSec = 0L
         var lastEtaSeconds = 0
         var inStartupBanner = false
+        var hasSeenNonBannerOutput = false
         var peerConnectedAtMs = 0L
         var transferStartedAtMs = 0L
 
@@ -1003,8 +1120,9 @@ class CrocProcess(
         try {
             var line: String?
             while (reader.readLine().also { line = it } != null && coroutineContext.isActive) {
-                val l = line ?: continue
-                if (engine == CrocEngine.CURRENT && !capturingText) {
+                val rawLine = line ?: continue
+                val l = stripAnsi(rawLine)
+                if (!isStoreOp && engine == CrocEngine.CURRENT && !capturingText) {
                     val words = verificationWords.matchEntire(l)?.groupValues?.get(1)
                     if (words != null) {
                         if (currentProcess === process && _state.value is CrocTransferState.WaitingForPeer) {
@@ -1013,8 +1131,8 @@ class CrocProcess(
                         continue
                     }
                 }
-                if (!capturingText && peerIp.isBlank()) {
-                    val clean = stripAnsi(l).trim()
+                if (!capturingText && peerIp.isBlank() && !hasSeenNonBannerOutput) {
+                    val clean = l.trim()
                     if (bannerBorderRegex.matches(clean)) {
                         inStartupBanner = !inStartupBanner
                         continue
@@ -1022,10 +1140,13 @@ class CrocProcess(
                     if (inStartupBanner || isBannerBoxLine(l)) {
                         continue
                     }
+                    if (clean.isNotEmpty()) {
+                        hasSeenNonBannerOutput = true
+                    }
                 }
                 Log.d(TAG, "croc> $l")
                 outputTail.addLast(l)
-                if (outputTail.size > 50) outputTail.removeFirst()
+                if (outputTail.size > 80) outputTail.removeFirst()
 
                 // Narrow match: only on literal substring "unsupported PAKE protocol version"
                 if (l.lowercase().contains("unsupported pake protocol version")) {
@@ -1036,6 +1157,325 @@ class CrocProcess(
 
                 // Skip blank / whitespace-only lines
                 if (l.isBlank()) continue
+
+                // In Store mode, extract credentials and lifecycle stages BEFORE any Direct-mode rules.
+                if (isStoreOp) {
+                    StoreShareParser.parse(l)?.let { parsed ->
+                        isStoreTransfer = true
+                        storeBrowserLink = parsed.browserLink
+                        storeCliToken = parsed.cliToken
+                        if (parsed.storeId.isNotBlank()) storeId = parsed.storeId
+                        nextIsBrowserLink = false
+                        nextIsCliToken = false
+                    }
+
+                    if (l.contains("Browser link:")) {
+                        val inline = StoreShareParser.parse(l.substringAfter("Browser link:"))
+                        if (inline != null) {
+                            storeBrowserLink = inline.browserLink
+                            storeCliToken = inline.cliToken
+                            if (inline.storeId.isNotBlank()) storeId = inline.storeId
+                            nextIsBrowserLink = false
+                        } else {
+                            nextIsBrowserLink = true
+                        }
+                        isStoreTransfer = true
+                        continue
+                    }
+                    if (nextIsBrowserLink) {
+                        val trimmed = l.trim()
+                        val parsed = StoreShareParser.parse(trimmed)
+                        if (parsed != null) {
+                            storeBrowserLink = parsed.browserLink
+                            storeCliToken = parsed.cliToken
+                            if (parsed.storeId.isNotBlank()) storeId = parsed.storeId
+                            nextIsBrowserLink = false
+                            continue
+                        } else if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+                            storeBrowserLink = trimmed
+                            nextIsBrowserLink = false
+                            continue
+                        }
+                    }
+
+                    if (l.contains("CLI recipient:")) {
+                        val inline = StoreShareParser.parse(l.substringAfter("CLI recipient:"))
+                        if (inline != null) {
+                            storeBrowserLink = inline.browserLink
+                            storeCliToken = inline.cliToken
+                            if (inline.storeId.isNotBlank()) storeId = inline.storeId
+                            nextIsCliToken = false
+                        } else {
+                            nextIsCliToken = true
+                        }
+                        isStoreTransfer = true
+                        continue
+                    }
+                    if (nextIsCliToken) {
+                        val trimmed = l.trim()
+                        val parsed = StoreShareParser.parse(trimmed)
+                        if (parsed != null) {
+                            storeBrowserLink = parsed.browserLink
+                            storeCliToken = parsed.cliToken
+                            if (parsed.storeId.isNotBlank()) storeId = parsed.storeId
+                            nextIsCliToken = false
+                            continue
+                        } else if (trimmed.startsWith("croc-store-v1")) {
+                            storeCliToken = trimmed
+                            nextIsCliToken = false
+                            continue
+                        }
+                    }
+
+                    if (l.contains("croc --revoke")) {
+                        storeId = l.substringAfter("croc --revoke").trim()
+                        isStoreTransfer = true
+                        continue
+                    }
+
+                    if (l.contains("Stored transfer is encrypted and available until") ||
+                        l.contains("Encrypted stored transfer")) {
+                        isStoreTransfer = true
+                        if (l.contains("available until")) {
+                            storeRawExpiration = l.substringAfter("available until").substringBefore(" or ").trim().removeSuffix(".")
+                            val parsedTs = StoreShareParser.parseExpirationTimestamp(storeRawExpiration)
+                            if (parsedTs > 0L) storeExpiresAt = parsedTs
+                            if (l.contains(" or ")) {
+                                val dlSection = l.substringAfter(" or ").lowercase()
+                                if ("one verified download" in dlSection) {
+                                    storeDownloadsLimit = 1
+                                } else {
+                                    Regex("""(\d+)\s+verified\s+downloads""").find(dlSection)?.let { m ->
+                                        storeDownloadsLimit = m.groupValues[1].toIntOrNull() ?: 0
+                                    }
+                                }
+                            }
+                        }
+                        continue
+                    }
+
+                    if (l.contains("Total:")) {
+                        Regex("""Total:\s*(\d+(?:\.\d+)?)\s*(\w+)""").find(l)?.let { m ->
+                            val num = m.groupValues[1].toDoubleOrNull() ?: 0.0
+                            val unit = m.groupValues[2]
+                            val parsedBytes = parseSize(num, unit)
+                            if (parsedBytes > 0L) totalBytes = parsedBytes
+                        }
+                        continue
+                    }
+
+                    if (l.contains("Hashing")) {
+                        val detail = when {
+                            ":" in l -> l.substringAfter(":").trim()
+                            else -> l.substringAfter("Hashing").trim()
+                        }.removeSuffix("...").trim()
+                        _state.value = CrocTransferState.StoreProgress(
+                            stage = StoreStage.HASHING,
+                            detail = detail,
+                            fileName = detail,
+                            totalBytes = totalBytes,
+                            isSending = isSendingOp
+                        )
+                        TransferService.updateTransfer(
+                            context = context,
+                            transferId = serviceTransferId,
+                            text = if (detail.isNotBlank()) "Hashing $detail…" else "Hashing files…",
+                            indeterminate = true
+                        )
+                        continue
+                    }
+
+                    if (l.contains("Reserving encrypted temporary storage")) {
+                        _state.value = CrocTransferState.StoreProgress(
+                            stage = StoreStage.RESERVING,
+                            totalBytes = totalBytes,
+                            isSending = isSendingOp
+                        )
+                        TransferService.updateTransfer(
+                            context = context,
+                            transferId = serviceTransferId,
+                            text = "Reserving encrypted storage…",
+                            indeterminate = true
+                        )
+                        continue
+                    }
+
+                    if (l.contains("Uploading encrypted manifest")) {
+                        _state.value = CrocTransferState.StoreProgress(
+                            stage = StoreStage.UPLOADING_MANIFEST,
+                            totalBytes = totalBytes,
+                            isSending = isSendingOp
+                        )
+                        TransferService.updateTransfer(
+                            context = context,
+                            transferId = serviceTransferId,
+                            text = "Uploading encrypted manifest…",
+                            indeterminate = true
+                        )
+                        continue
+                    }
+
+                    if (l.contains("Finalizing encrypted transfer") || l.contains("Encrypted upload complete")) {
+                        _state.value = CrocTransferState.StoreProgress(
+                            stage = StoreStage.FINALIZING,
+                            totalBytes = totalBytes,
+                            isSending = true
+                        )
+                        TransferService.updateTransfer(
+                            context = context,
+                            transferId = serviceTransferId,
+                            text = "Finalizing encrypted transfer…",
+                            indeterminate = true
+                        )
+                        continue
+                    }
+
+                    if (l.contains("Verified download committed")) {
+                        isStoreTransfer = true
+                        _state.value = CrocTransferState.StoreProgress(
+                            stage = StoreStage.VERIFYING,
+                            totalBytes = totalBytes,
+                            isSending = false
+                        )
+                        continue
+                    }
+
+                    val storeProgressMatch = progressLineRegex.find(l)
+                    if (storeProgressMatch != null) {
+                        val (_, _, name, percentText, sizeSection) = storeProgressMatch.destructured
+                        val percent = percentText.toIntOrNull() ?: 0
+                        val parsedSpeed = parseSpeedBytesPerSec(sizeSection).takeIf { it > 0L } ?: parseSpeedBytesPerSec(l)
+                        if (parsedSpeed > 0L) lastSpeedBytesPerSec = parsedSpeed
+                        val hasEtaBracket = etaBracketRegex.containsMatchIn(l)
+                        val parsedEta = if (hasEtaBracket) parseEtaSecondsFromLine(l) else lastEtaSeconds
+                        if (hasEtaBracket) lastEtaSeconds = parsedEta
+
+                        var cleanedName = name.trim()
+                        if (cleanedName.startsWith("Uploading ", ignoreCase = true)) {
+                            cleanedName = cleanedName.substring(10).trim()
+                        } else if (cleanedName.startsWith("Downloading ", ignoreCase = true)) {
+                            cleanedName = cleanedName.substring(12).trim()
+                        }
+                        if (!Regex("""^\d+\s+files""").containsMatchIn(cleanedName)) {
+                            val unElided = cleanedName.removeSuffix("...").trim()
+                            val existingFullName = fileNames.firstOrNull { it.startsWith(unElided) || it == cleanedName }
+                            currentFileName = existingFullName ?: unElided.ifBlank { cleanedName }
+                            if (currentFileName.isNotBlank() && currentFileName !in fileNames && initialFileNames.isEmpty()) {
+                                fileNames.add(currentFileName)
+                            }
+                        }
+
+                        var transferredBytes = totalBytes * percent / 100
+                        sizeInProgressRegex.find(sizeSection)?.let { size ->
+                            val (transferred, transferredUnit, total, unit) = size.destructured
+                            val parsedTotal = parseSize(total.toDoubleOrNull() ?: 0.0, unit)
+                            if (parsedTotal > 0L) totalBytes = parsedTotal
+                            transferredBytes = parseSize(
+                                transferred.toDoubleOrNull() ?: 0.0,
+                                transferredUnit.ifEmpty { unit }
+                            )
+                        }
+                        val safeTotal = totalBytes.coerceAtLeast(1L)
+                        if (transferStartedAtMs == 0L) transferStartedAtMs = SystemClock.elapsedRealtime()
+                        _state.value = CrocTransferState.StoreProgress(
+                            stage = if (isSendingOp) StoreStage.UPLOADING else StoreStage.DOWNLOADING,
+                            fileName = currentFileName,
+                            bytesTransferred = transferredBytes.coerceAtMost(safeTotal),
+                            totalBytes = safeTotal,
+                            speedBytesPerSec = lastSpeedBytesPerSec,
+                            etaSeconds = parsedEta,
+                            isSending = isSendingOp
+                        )
+                        TransferService.updateTransfer(
+                            context = context,
+                            transferId = serviceTransferId,
+                            text = "${if (isSendingOp) "Uploading" else "Downloading"} ${currentFileName.ifBlank { "files" }} ($percent%)",
+                            progressPercent = percent,
+                            indeterminate = false
+                        )
+                        continue
+                    }
+
+                    if (l.trimStart().startsWith("Uploading ")) {
+                        val fName = l.substringAfter("Uploading ").trim()
+                        _state.value = CrocTransferState.StoreProgress(
+                            stage = StoreStage.UPLOADING,
+                            fileName = fName,
+                            totalBytes = totalBytes,
+                            isSending = true
+                        )
+                        continue
+                    }
+
+                    if (l.trimStart().startsWith("Downloading ")) {
+                        val fName = l.substringAfter("Downloading ").trim()
+                        if (fName.isNotBlank()) {
+                            currentFileName = fName
+                            if (currentFileName !in fileNames && initialFileNames.isEmpty()) {
+                                fileNames.add(currentFileName)
+                            }
+                        }
+                        _state.value = CrocTransferState.StoreProgress(
+                            stage = StoreStage.DOWNLOADING,
+                            fileName = fName,
+                            totalBytes = totalBytes,
+                            isSending = false
+                        )
+                        continue
+                    }
+
+                    if (l.trimStart().startsWith("Verifying ")) {
+                        val fName = l.substringAfter("Verifying ").trim()
+                        if (fName.isNotBlank() && fName !in fileNames && initialFileNames.isEmpty()) {
+                            fileNames.add(fName)
+                        }
+                        _state.value = CrocTransferState.StoreProgress(
+                            stage = StoreStage.VERIFYING,
+                            fileName = fName,
+                            totalBytes = totalBytes,
+                            isSending = false
+                        )
+                        TransferService.updateTransfer(
+                            context = context,
+                            transferId = serviceTransferId,
+                            text = if (fName.isNotBlank()) "Verifying $fName…" else "Verifying download…",
+                            indeterminate = true
+                        )
+                        continue
+                    }
+
+                    if (isFallbackProgressLine(l)) {
+                        Regex("(\\d+)%").find(l)?.let { match ->
+                            val percent = match.groupValues[1].toIntOrNull() ?: 0
+                            val parsedSpeed = parseSpeedBytesPerSec(l)
+                            if (parsedSpeed > 0L) lastSpeedBytesPerSec = parsedSpeed
+                            val hasEtaBracket = etaBracketRegex.containsMatchIn(l)
+                            val parsedEta = if (hasEtaBracket) parseEtaSecondsFromLine(l) else lastEtaSeconds
+                            if (hasEtaBracket) lastEtaSeconds = parsedEta
+                            val safeTotal = totalBytes.coerceAtLeast(1L)
+                            if (transferStartedAtMs == 0L) transferStartedAtMs = SystemClock.elapsedRealtime()
+                            _state.value = CrocTransferState.StoreProgress(
+                                stage = if (isSendingOp) StoreStage.UPLOADING else StoreStage.DOWNLOADING,
+                                fileName = currentFileName,
+                                bytesTransferred = safeTotal * percent / 100,
+                                totalBytes = safeTotal,
+                                speedBytesPerSec = lastSpeedBytesPerSec,
+                                etaSeconds = parsedEta,
+                                isSending = isSendingOp
+                            )
+                            TransferService.updateTransfer(
+                                context = context,
+                                transferId = serviceTransferId,
+                                text = "${if (isSendingOp) "Uploading" else "Downloading"} ($percent%)",
+                                progressPercent = percent,
+                                indeterminate = false
+                            )
+                        }
+                        continue
+                    }
+
+                    continue
+                }
 
                 // Code announcement
                 if (l.contains("Code is:")) {
@@ -1409,9 +1849,17 @@ class CrocProcess(
             val effectiveLegacyFallback = isLegacyFallback || outputTail.any {
                 it.lowercase().contains("unsupported pake protocol version")
             }
-            val effectiveStoreId = storeId.ifBlank {
-                if (storeBrowserLink.contains("/s/")) {
-                    storeBrowserLink.substringAfter("/s/").substringBefore("#").trim()
+            val derivedShare = StoreShareParser.extractFromOutput(
+                lines = outputTail.toList(),
+                existingBrowserLink = storeBrowserLink,
+                existingCliToken = storeCliToken,
+                existingStoreId = storeId
+            )
+            val finalBrowserLink = derivedShare?.browserLink ?: storeBrowserLink
+            val finalCliToken = derivedShare?.cliToken ?: storeCliToken
+            val effectiveStoreId = derivedShare?.storeId?.ifBlank { storeId }.orEmpty().ifBlank {
+                if (finalBrowserLink.contains("/s/")) {
+                    finalBrowserLink.substringAfter("/s/").substringBefore("#").trim()
                 } else ""
             }
             return ProcessResult(
@@ -1424,11 +1872,11 @@ class CrocProcess(
                 receivedText = receivedText,
                 isLegacyFallback = effectiveLegacyFallback,
                 announcedCode = announcedCode,
-                isStoreTransfer = isStoreTransfer || storeBrowserLink.isNotBlank(),
-                storeBrowserLink = storeBrowserLink,
-                storeCliToken = storeCliToken,
+                isStoreTransfer = isStoreTransfer || derivedShare != null || finalBrowserLink.isNotBlank(),
+                storeBrowserLink = finalBrowserLink,
+                storeCliToken = finalCliToken,
                 storeId = effectiveStoreId,
-                storeExpiresAt = 0L,
+                storeExpiresAt = storeExpiresAt,
                 storeRawExpiration = storeRawExpiration,
                 storeDownloadsLimit = storeDownloadsLimit,
                 durationMs = durationMs
@@ -1443,6 +1891,12 @@ class CrocProcess(
             val effectiveLegacyFallback = isLegacyFallback || outputTail.any {
                 it.lowercase().contains("unsupported pake protocol version")
             }
+            val derivedShare = StoreShareParser.extractFromOutput(
+                lines = outputTail.toList(),
+                existingBrowserLink = storeBrowserLink,
+                existingCliToken = storeCliToken,
+                existingStoreId = storeId
+            )
             return ProcessResult(
                 exitCode = exitCode,
                 fileNames = fileNames,
@@ -1455,7 +1909,14 @@ class CrocProcess(
                 peerIp = peerIp,
                 totalFileCount = totalFilesFromProgress,
                 isLegacyFallback = effectiveLegacyFallback,
-                announcedCode = announcedCode
+                announcedCode = announcedCode,
+                isStoreTransfer = isStoreTransfer || derivedShare != null || storeBrowserLink.isNotBlank(),
+                storeBrowserLink = derivedShare?.browserLink ?: storeBrowserLink,
+                storeCliToken = derivedShare?.cliToken ?: storeCliToken,
+                storeId = derivedShare?.storeId?.ifBlank { storeId } ?: storeId,
+                storeExpiresAt = storeExpiresAt,
+                storeRawExpiration = storeRawExpiration,
+                storeDownloadsLimit = storeDownloadsLimit
             )
         } catch (e: Exception) {
             Log.e(TAG, "Parse error", e)
@@ -1470,7 +1931,14 @@ class CrocProcess(
                 peerIp = peerIp,
                 totalFileCount = totalFilesFromProgress,
                 isLegacyFallback = effectiveLegacyFallback,
-                announcedCode = announcedCode
+                announcedCode = announcedCode,
+                isStoreTransfer = isStoreTransfer,
+                storeBrowserLink = storeBrowserLink,
+                storeCliToken = storeCliToken,
+                storeId = storeId,
+                storeExpiresAt = storeExpiresAt,
+                storeRawExpiration = storeRawExpiration,
+                storeDownloadsLimit = storeDownloadsLimit
             )
         } finally {
             val prompt = _verificationPrompt.value

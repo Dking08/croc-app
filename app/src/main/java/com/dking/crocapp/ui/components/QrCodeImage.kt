@@ -1,5 +1,6 @@
 package com.dking.crocapp.ui.components
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.compose.foundation.Image
@@ -28,6 +29,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Share
+import com.dking.crocapp.croc.StoreShareParser
 import com.dking.crocapp.util.QrCodeParser
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -54,6 +57,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -158,12 +162,32 @@ fun QrCodeExpandedDialog(
     val clipboardManager = LocalClipboardManager.current
     val isTv = rememberIsTvDevice()
 
-    val codePhrase = remember(data) { QrCodeParser.parseCode(data) }
-    val deepLinkUrl = remember(codePhrase) { QrCodeParser.receiveDeepLink(codePhrase) }
+    val isStoreData = remember(data) { StoreShareParser.isStoredShare(data) }
+    val trimmedData = remember(data) { data.trim() }
+    val isStoreUrl = remember(isStoreData, trimmedData) {
+        isStoreData && (trimmedData.startsWith("http://", ignoreCase = true) ||
+            trimmedData.startsWith("https://", ignoreCase = true))
+    }
+    val codePhrase = remember(data, isStoreData) {
+        if (isStoreData) trimmedData else QrCodeParser.parseCode(data)
+    }
+    val qrPayload = remember(codePhrase, isStoreData) {
+        if (isStoreData) trimmedData else QrCodeParser.receiveDeepLink(codePhrase)
+    }
+    val dialogTitle = when {
+        isStoreUrl -> stringResource(R.string.store_browser_link_qr_title)
+        isStoreData -> stringResource(R.string.store_cli_token_qr_title)
+        else -> stringResource(R.string.qr_code_title)
+    }
+    val copyToastRes = when {
+        isStoreUrl -> R.string.qr_url_copied
+        isStoreData -> R.string.store_token_copied
+        else -> R.string.qr_code_copied
+    }
 
-    val expandedBitmap = remember(deepLinkUrl) {
+    val expandedBitmap = remember(qrPayload) {
         generateQrCodeBitmap(
-            deepLinkUrl,
+            qrPayload,
             if (isTv) 768 else 1024,
             android.graphics.Color.BLACK,
             android.graphics.Color.WHITE
@@ -200,7 +224,7 @@ fun QrCodeExpandedDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = stringResource(R.string.qr_code_title),
+                            text = dialogTitle,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -235,10 +259,12 @@ fun QrCodeExpandedDialog(
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 18.sp
+                                    fontSize = if (isStoreData) 13.sp else 18.sp
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
+                                textAlign = if (isStoreData) TextAlign.Start else TextAlign.Center,
+                                maxLines = if (isStoreData) 3 else Int.MAX_VALUE,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
                             IconButton(
@@ -246,7 +272,7 @@ fun QrCodeExpandedDialog(
                                     clipboardManager.setText(AnnotatedString(codePhrase))
                                     Toast.makeText(
                                         context,
-                                        context.getString(R.string.qr_code_copied),
+                                        context.getString(copyToastRes),
                                         Toast.LENGTH_SHORT
                                     ).show()
                                 },
@@ -269,19 +295,29 @@ fun QrCodeExpandedDialog(
                         textAlign = TextAlign.Center
                     )
 
-                    // Action buttons: Copy URL & Close
+                    // Action buttons: Share/Copy URL & Close
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         OutlinedButton(
                             onClick = {
-                                clipboardManager.setText(AnnotatedString(deepLinkUrl))
-                                Toast.makeText(
-                                    context,
-                                    context.getString(R.string.qr_url_copied),
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                if (isStoreData) {
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, qrPayload)
+                                    }
+                                    runCatching {
+                                        context.startActivity(Intent.createChooser(shareIntent, null))
+                                    }
+                                } else {
+                                    clipboardManager.setText(AnnotatedString(qrPayload))
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.qr_url_copied),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
                             },
                             modifier = Modifier
                                 .weight(1f)
@@ -290,13 +326,13 @@ fun QrCodeExpandedDialog(
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Link,
+                                imageVector = if (isStoreData) Icons.Rounded.Share else Icons.Rounded.Link,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = stringResource(R.string.action_copy_url),
+                                text = stringResource(if (isStoreData) R.string.action_share else R.string.action_copy_url),
                                 maxLines = 1,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium
@@ -364,7 +400,7 @@ fun QrCodeExpandedDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = stringResource(R.string.qr_code_title),
+                            text = dialogTitle,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -418,10 +454,12 @@ fun QrCodeExpandedDialog(
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 18.sp
+                                    fontSize = if (isStoreData) 13.sp else 18.sp
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
+                                textAlign = if (isStoreData) TextAlign.Start else TextAlign.Center,
+                                maxLines = if (isStoreData) 3 else Int.MAX_VALUE,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
                             IconButton(
@@ -429,7 +467,7 @@ fun QrCodeExpandedDialog(
                                     clipboardManager.setText(AnnotatedString(codePhrase))
                                     Toast.makeText(
                                         context,
-                                        context.getString(R.string.qr_code_copied),
+                                        context.getString(copyToastRes),
                                         Toast.LENGTH_SHORT
                                     ).show()
                                 },
@@ -452,19 +490,29 @@ fun QrCodeExpandedDialog(
                         textAlign = TextAlign.Center
                     )
 
-                    // Action buttons: Copy URL & Close
+                    // Action buttons: Share/Copy URL & Close
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         OutlinedButton(
                             onClick = {
-                                clipboardManager.setText(AnnotatedString(deepLinkUrl))
-                                Toast.makeText(
-                                    context,
-                                    context.getString(R.string.qr_url_copied),
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                if (isStoreData) {
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, qrPayload)
+                                    }
+                                    runCatching {
+                                        context.startActivity(Intent.createChooser(shareIntent, null))
+                                    }
+                                } else {
+                                    clipboardManager.setText(AnnotatedString(qrPayload))
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.qr_url_copied),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
                             },
                             modifier = Modifier
                                 .weight(1f)
@@ -473,13 +521,13 @@ fun QrCodeExpandedDialog(
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Link,
+                                imageVector = if (isStoreData) Icons.Rounded.Share else Icons.Rounded.Link,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = stringResource(R.string.action_copy_url),
+                                text = stringResource(if (isStoreData) R.string.action_share else R.string.action_copy_url),
                                 maxLines = 1,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium

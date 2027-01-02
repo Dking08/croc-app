@@ -30,6 +30,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import com.dking.crocapp.R
 import com.dking.crocapp.croc.CrocEngine
 import com.dking.crocapp.croc.CrocTransferState
+import com.dking.crocapp.croc.StoreStage
 import com.dking.crocapp.ui.util.tvFocusOutline
 import com.dking.crocapp.util.QrCodeParser
 
@@ -84,6 +87,7 @@ fun TransferProgressCard(
     val statusBadge = when (state) {
         is CrocTransferState.Preparing -> "Preparing"
         is CrocTransferState.WaitingForPeer -> if (isSending) "Ready" else "Listening"
+        is CrocTransferState.StoreProgress -> "Store"
         is CrocTransferState.Transferring -> if (isSending) "Sending" else "Receiving"
         is CrocTransferState.Completed -> "Complete"
         is CrocTransferState.Error -> "Failed"
@@ -162,6 +166,188 @@ fun TransferProgressCard(
                                 strokeWidth = 3.5.dp,
                                 amplitude = 2.5.dp
                             )
+                        }
+
+                        is CrocTransferState.StoreProgress -> {
+                            val activeStepIndex = when (currentState.stage) {
+                                StoreStage.PREPARING,
+                                StoreStage.HASHING,
+                                StoreStage.RESERVING,
+                                StoreStage.UPLOADING_MANIFEST,
+                                StoreStage.CONNECTING -> 0
+                                StoreStage.UPLOADING,
+                                StoreStage.DOWNLOADING -> 1
+                                StoreStage.FINALIZING,
+                                StoreStage.VERIFYING -> 2
+                            }
+                            val stepLabels = if (currentState.isSending) {
+                                listOf(
+                                    stringResource(R.string.store_step_encrypt),
+                                    stringResource(R.string.store_step_upload),
+                                    stringResource(R.string.store_step_finalize)
+                                )
+                            } else {
+                                listOf(
+                                    stringResource(R.string.store_step_connect),
+                                    stringResource(R.string.store_step_download),
+                                    stringResource(R.string.store_step_verify)
+                                )
+                            }
+                            val stageTitle = when (currentState.stage) {
+                                StoreStage.PREPARING -> stringResource(R.string.store_stage_preparing)
+                                StoreStage.HASHING -> stringResource(R.string.store_stage_hashing)
+                                StoreStage.RESERVING -> stringResource(R.string.store_stage_reserving)
+                                StoreStage.UPLOADING_MANIFEST -> stringResource(R.string.store_stage_manifest)
+                                StoreStage.UPLOADING -> stringResource(R.string.store_stage_uploading)
+                                StoreStage.FINALIZING -> stringResource(R.string.store_stage_finalizing)
+                                StoreStage.CONNECTING -> stringResource(R.string.store_stage_connecting)
+                                StoreStage.DOWNLOADING -> stringResource(R.string.store_stage_downloading)
+                                StoreStage.VERIFYING -> stringResource(R.string.store_stage_verifying)
+                            }
+                            val stageSubtitle = when {
+                                currentState.stage == StoreStage.FINALIZING ->
+                                    stringResource(R.string.store_stage_finalizing_sub)
+                                currentState.fileName.isNotBlank() -> currentState.fileName
+                                currentState.detail.isNotBlank() -> currentState.detail
+                                else -> fileSummary
+                            }
+
+                            StoreStageStepper(
+                                labels = stepLabels,
+                                activeStepIndex = activeStepIndex,
+                                accentColor = accentColor,
+                                accentContainer = accentContainer
+                            )
+
+                            if (currentState.hasDeterminateProgress) {
+                                val animatedProgress by animateFloatAsState(
+                                    targetValue = currentState.progress,
+                                    animationSpec = tween(300),
+                                    label = "storeProgress"
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 2.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    ExpressiveCircularProgressGauge(
+                                        progress = animatedProgress,
+                                        size = 144.dp,
+                                        color = accentColor,
+                                        trackColor = accentContainer.copy(alpha = 0.55f),
+                                        strokeWidth = 7.dp,
+                                        waveAmplitude = 3.dp,
+                                        waveCount = 12
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(
+                                                text = "${currentState.progressPercent}%",
+                                                style = MaterialTheme.typography.headlineMedium.copy(
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = accentColor
+                                            )
+                                            Text(
+                                                text = if (currentState.speedBytesPerSec > 0L) {
+                                                    "${formatBytes(currentState.speedBytesPerSec)}/s"
+                                                } else {
+                                                    stageTitle
+                                                },
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = stageTitle,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    if (stageSubtitle.isNotBlank()) {
+                                        Text(
+                                            text = stageSubtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    TelemetryCell(
+                                        label = "Transferred",
+                                        value = "${formatBytes(currentState.bytesTransferred)} / ${formatBytes(currentState.totalBytes)}",
+                                        modifier = Modifier.weight(1.25f)
+                                    )
+                                    TelemetryCell(
+                                        label = "Speed",
+                                        value = if (currentState.speedBytesPerSec > 0L) "${formatBytes(currentState.speedBytesPerSec)}/s" else "--",
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TelemetryCell(
+                                        label = "ETA",
+                                        value = formatTransferEta(currentState.etaSeconds),
+                                        modifier = Modifier.weight(0.7f)
+                                    )
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = stageTitle,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (stageSubtitle.isNotBlank()) {
+                                        Text(
+                                            text = stageSubtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                if (fileSummary.isNotBlank() && stageSubtitle != fileSummary) {
+                                    Surface(
+                                        shape = MaterialTheme.shapes.small,
+                                        color = MaterialTheme.colorScheme.surfaceContainer
+                                    ) {
+                                        Text(
+                                            text = fileSummary,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                                WavyLinearProgressIndicator(
+                                    progress = null,
+                                    color = accentColor,
+                                    strokeWidth = 3.5.dp,
+                                    amplitude = 2.5.dp
+                                )
+                            }
+
+                            CancelOutlineButton(onCancel = onCancel)
                         }
 
                         is CrocTransferState.WaitingForPeer -> {
@@ -527,6 +713,65 @@ fun TransferProgressCard(
 
                         else -> {}
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StoreStageStepper(
+    labels: List<String>,
+    activeStepIndex: Int,
+    accentColor: Color,
+    accentContainer: Color
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        labels.forEachIndexed { index, label ->
+            val isCompleted = index < activeStepIndex
+            val isActive = index == activeStepIndex
+            val chipBg = when {
+                isActive -> accentContainer
+                isCompleted -> MaterialTheme.colorScheme.surfaceContainerHigh
+                else -> MaterialTheme.colorScheme.surfaceContainer
+            }
+            val chipFg = when {
+                isActive -> accentColor
+                isCompleted -> MaterialTheme.colorScheme.onSurface
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            Surface(
+                modifier = Modifier.weight(1f),
+                shape = CircleShape,
+                color = chipBg
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = when {
+                            isCompleted -> Icons.Rounded.CheckCircle
+                            isActive -> Icons.Rounded.Schedule
+                            else -> Icons.Rounded.RadioButtonUnchecked
+                        },
+                        contentDescription = null,
+                        tint = chipFg,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isActive || isCompleted) FontWeight.Bold else FontWeight.Medium,
+                        color = chipFg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

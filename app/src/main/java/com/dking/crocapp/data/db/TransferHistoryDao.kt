@@ -23,7 +23,7 @@ interface TransferHistoryDao {
     @Query("SELECT * FROM transfer_history WHERE isStored = 1 ORDER BY timestamp DESC")
     fun getStoredTransfers(): Flow<List<TransferHistory>>
 
-    @Query("SELECT * FROM transfer_history WHERE code LIKE '%' || :query || '%' OR fileName LIKE '%' || :query || '%' ORDER BY timestamp DESC")
+    @Query("SELECT * FROM transfer_history WHERE code LIKE '%' || :query || '%' OR fileName LIKE '%' || :query || '%' OR storeLink LIKE '%' || :query || '%' OR storeToken LIKE '%' || :query || '%' OR storeId LIKE '%' || :query || '%' ORDER BY timestamp DESC")
     fun searchTransfers(query: String): Flow<List<TransferHistory>>
 
     @Query("SELECT * FROM transfer_history WHERE storeId = :storeId LIMIT 1")

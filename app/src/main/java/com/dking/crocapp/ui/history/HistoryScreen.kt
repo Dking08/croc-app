@@ -1,6 +1,7 @@
 package com.dking.crocapp.ui.history
 
 import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -16,6 +17,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +33,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Close
@@ -42,13 +46,16 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Upload
 import com.dking.crocapp.ui.components.iconForFileName
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -63,6 +70,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -86,12 +94,15 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dking.crocapp.R
+import com.dking.crocapp.croc.StoreShareParser
 import com.dking.crocapp.data.db.TransferHistory
 import com.dking.crocapp.data.db.TransferType
 import com.dking.crocapp.ui.components.EmptyState
@@ -282,7 +293,15 @@ fun HistoryScreen(
                             },
                             onToggleFavorite = { viewModel.toggleFavorite(batch) },
                             onDelete = { viewModel.deleteBatch(batch) },
-                            onRevoke = { viewModel.revokeStoredTransfer(batch.primary) }
+                            onRevoke = {
+                                viewModel.revokeStoredTransfer(batch.primary) { success, msg ->
+                                    Toast.makeText(
+                                        context,
+                                        if (success) context.getString(R.string.store_revoked_success) else msg,
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
                         )
                     }
 
@@ -295,6 +314,7 @@ fun HistoryScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CompactHistoryCard(
     batch: HistoryBatch,
@@ -309,14 +329,28 @@ private fun CompactHistoryCard(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     var showMenu by remember { mutableStateOf(false) }
-    var showQrDialog by remember { mutableStateOf(false) }
+    var qrDialogData by remember { mutableStateOf<String?>(null) }
     var showRevokeDialog by remember { mutableStateOf(false) }
     var expanded by rememberSaveable(batch.id) { mutableStateOf(false) }
+
+    val resolvedShare = remember(transfer.isStored, transfer.storeLink, transfer.storeToken, transfer.storeId, transfer.code) {
+        if (!transfer.isStored) null
+        else StoreShareParser.extractFromOutput(
+            lines = listOfNotNull(transfer.storeLink, transfer.storeToken, transfer.code),
+            existingBrowserLink = transfer.storeLink.orEmpty(),
+            existingCliToken = transfer.storeToken.orEmpty(),
+            existingStoreId = transfer.storeId.orEmpty()
+        )
+    }
+    val effectiveBrowserLink = resolvedShare?.browserLink ?: transfer.storeLink.orEmpty()
+    val effectiveCliToken = resolvedShare?.cliToken ?: transfer.storeToken.orEmpty()
+    val effectiveStoreId = resolvedShare?.storeId?.ifBlank { transfer.storeId.orEmpty() } ?: transfer.storeId.orEmpty()
 
     val canOpenSingle = !batch.isMultiFile &&
         transfer.type == TransferType.RECEIVE &&
         transfer.fileUri != null &&
         transfer.mimeType != null
+    val isExpandable = batch.isMultiFile || transfer.isStored
     val isExpired = transfer.expiresAt != null && System.currentTimeMillis() > transfer.expiresAt
     val isStoreActive = transfer.isStored && !transfer.isRevoked && !isExpired
     val formattedTime = remember(transfer.timestamp) { formatTimestamp(transfer.timestamp) }
@@ -327,10 +361,10 @@ private fun CompactHistoryCard(
         label = "historyExpandChevron"
     )
 
-    if (showQrDialog && !transfer.storeLink.isNullOrBlank()) {
+    if (!qrDialogData.isNullOrBlank()) {
         QrCodeExpandedDialog(
-            data = transfer.storeLink,
-            onDismiss = { showQrDialog = false }
+            data = qrDialogData!!,
+            onDismiss = { qrDialogData = null }
         )
     }
 
@@ -369,17 +403,8 @@ private fun CompactHistoryCard(
         ),
         shape = MaterialTheme.shapes.large,
         onClick = {
-            if (batch.isMultiFile) {
+            if (isExpandable) {
                 expanded = !expanded
-            } else if (transfer.isStored && !transfer.storeLink.isNullOrBlank()) {
-                val sendIntent = Intent().apply {
-                    action = Intent.ACTION_SEND
-                    putExtra(Intent.EXTRA_TEXT, transfer.storeLink)
-                    type = "text/plain"
-                }
-                try {
-                    context.startActivity(Intent.createChooser(sendIntent, null))
-                } catch (_: Exception) {}
             } else if (canOpenSingle) {
                 onOpenTransfer(transfer)
             } else {
@@ -515,38 +540,75 @@ private fun CompactHistoryCard(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = if (transfer.isStored && !transfer.storeToken.isNullOrBlank()) transfer.storeToken else transfer.code,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Text(
-                            text = "•",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.outline
-                        )
-                        Text(
-                            text = formattedSize,
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.outline
-                        )
-                        Text(
-                            text = "•",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.outline
-                        )
-                        Text(
-                            text = formattedTime,
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.outline
-                        )
+                        if (transfer.isStored) {
+                            Text(
+                                text = formattedSize,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (transfer.type == TransferType.SEND) {
+                                Text(
+                                    text = "•",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.outline
+                                )
+                                Text(
+                                    text = if (transfer.storeDownloads == 1) {
+                                        stringResource(R.string.store_downloads_one)
+                                    } else {
+                                        stringResource(R.string.store_downloads_many, transfer.storeDownloads.coerceAtLeast(1))
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                            }
+                            Text(
+                                text = "•",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.outline
+                            )
+                            Text(
+                                text = formattedTime,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.outline
+                            )
+                        } else {
+                            Text(
+                                text = transfer.code,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Text(
+                                text = "•",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.outline
+                            )
+                            Text(
+                                text = formattedSize,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.outline
+                            )
+                            Text(
+                                text = "•",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.outline
+                            )
+                            Text(
+                                text = formattedTime,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.outline
+                            )
+                        }
                     }
                 }
 
-                if (batch.isMultiFile) {
+                if (isExpandable) {
                     IconButton(
                         onClick = { expanded = !expanded },
                         modifier = Modifier
@@ -584,15 +646,28 @@ private fun CompactHistoryCard(
                         onDismissRequest = { showMenu = false }
                     ) {
                         if (transfer.isStored) {
-                            if (!transfer.storeLink.isNullOrBlank()) {
+                            if (effectiveBrowserLink.isNotBlank()) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.store_copy_link)) },
                                     onClick = {
                                         showMenu = false
-                                        clipboardManager.setText(AnnotatedString(transfer.storeLink))
+                                        clipboardManager.setText(AnnotatedString(effectiveBrowserLink))
+                                        Toast.makeText(context, R.string.qr_url_copied, Toast.LENGTH_SHORT).show()
                                     },
                                     leadingIcon = {
                                         Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(20.dp))
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.store_open_link)) },
+                                    onClick = {
+                                        showMenu = false
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(effectiveBrowserLink)))
+                                        }
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(20.dp))
                                     }
                                 )
                                 DropdownMenuItem(
@@ -601,10 +676,12 @@ private fun CompactHistoryCard(
                                         showMenu = false
                                         val sendIntent = Intent().apply {
                                             action = Intent.ACTION_SEND
-                                            putExtra(Intent.EXTRA_TEXT, transfer.storeLink)
+                                            putExtra(Intent.EXTRA_TEXT, effectiveBrowserLink)
                                             type = "text/plain"
                                         }
-                                        context.startActivity(Intent.createChooser(sendIntent, null))
+                                        runCatching {
+                                            context.startActivity(Intent.createChooser(sendIntent, null))
+                                        }
                                     },
                                     leadingIcon = {
                                         Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -614,26 +691,38 @@ private fun CompactHistoryCard(
                                     text = { Text(stringResource(R.string.store_qr_code)) },
                                     onClick = {
                                         showMenu = false
-                                        showQrDialog = true
+                                        qrDialogData = effectiveBrowserLink
                                     },
                                     leadingIcon = {
                                         Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(20.dp))
                                     }
                                 )
                             }
-                            if (!transfer.storeToken.isNullOrBlank()) {
+                            if (effectiveCliToken.isNotBlank()) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.store_copy_token)) },
                                     onClick = {
                                         showMenu = false
-                                        clipboardManager.setText(AnnotatedString(transfer.storeToken))
+                                        clipboardManager.setText(AnnotatedString(effectiveCliToken))
+                                        Toast.makeText(context, R.string.store_token_copied, Toast.LENGTH_SHORT).show()
                                     },
                                     leadingIcon = {
                                         Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(20.dp))
                                     }
                                 )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.store_copy_cli_cmd)) },
+                                    onClick = {
+                                        showMenu = false
+                                        clipboardManager.setText(AnnotatedString(StoreShareParser.formatCliReceiveCommand(effectiveCliToken)))
+                                        Toast.makeText(context, R.string.store_cmd_copied, Toast.LENGTH_SHORT).show()
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.Terminal, contentDescription = null, modifier = Modifier.size(20.dp))
+                                    }
+                                )
                             }
-                            if (isStoreActive && !transfer.storeId.isNullOrBlank()) {
+                            if (isStoreActive && transfer.type == TransferType.SEND && effectiveStoreId.isNotBlank()) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.store_revoke_action)) },
                                     onClick = {
@@ -709,6 +798,265 @@ private fun CompactHistoryCard(
                                 )
                             }
                         )
+                    }
+                }
+            }
+
+            // Expandable rich details drawer for stored transfers
+            AnimatedVisibility(
+                visible = transfer.isStored && expanded,
+                enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+                exit = shrinkVertically(tween(180)) + fadeOut(tween(130))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+                    )
+
+                    // Metadata pills row
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (transfer.expiresAt != null && transfer.expiresAt > 0L) {
+                            val expFormatted = remember(transfer.expiresAt) {
+                                SimpleDateFormat("MMM dd, HH:mm", Locale.getDefault()).format(Date(transfer.expiresAt))
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = if (isExpired) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                            ) {
+                                Text(
+                                    text = if (isExpired) {
+                                        "${stringResource(R.string.store_expired_badge)} $expFormatted"
+                                    } else {
+                                        stringResource(R.string.store_expires_in, expFormatted)
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = if (isExpired) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        if (transfer.type == TransferType.SEND) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh
+                            ) {
+                                Text(
+                                    text = if (transfer.storeDownloads == 1) {
+                                        stringResource(R.string.store_downloads_one)
+                                    } else {
+                                        stringResource(R.string.store_downloads_many, transfer.storeDownloads.coerceAtLeast(1))
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        if (effectiveStoreId.isNotBlank()) {
+                            val shortId = if (effectiveStoreId.length > 10) "${effectiveStoreId.take(8)}…" else effectiveStoreId
+                            Surface(
+                                onClick = {
+                                    clipboardManager.setText(AnnotatedString(effectiveStoreId))
+                                    Toast.makeText(context, R.string.store_id_copied, Toast.LENGTH_SHORT).show()
+                                },
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.tvFocusOutline(shape = CircleShape, focusedScale = 1.04f)
+                            ) {
+                                Text(
+                                    text = "ID: $shortId",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Browser Link block
+                    if (effectiveBrowserLink.isNotBlank()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Link,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = stringResource(R.string.store_browser_link),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            SelectionContainer {
+                                Text(
+                                    text = effectiveBrowserLink,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.5.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                StoreHistoryActionChip(
+                                    icon = Icons.Rounded.ContentCopy,
+                                    label = stringResource(R.string.store_copy_link),
+                                    onClick = {
+                                        clipboardManager.setText(AnnotatedString(effectiveBrowserLink))
+                                        Toast.makeText(context, R.string.qr_url_copied, Toast.LENGTH_SHORT).show()
+                                    }
+                                )
+                                StoreHistoryActionChip(
+                                    icon = Icons.Rounded.Share,
+                                    label = stringResource(R.string.action_share),
+                                    onClick = {
+                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                            putExtra(Intent.EXTRA_TEXT, effectiveBrowserLink)
+                                            type = "text/plain"
+                                        }
+                                        runCatching {
+                                            context.startActivity(Intent.createChooser(sendIntent, null))
+                                        }
+                                    }
+                                )
+                                StoreHistoryActionChip(
+                                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                                    label = stringResource(R.string.store_open_link),
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(effectiveBrowserLink)))
+                                        }
+                                    }
+                                )
+                                StoreHistoryActionChip(
+                                    icon = Icons.Rounded.QrCode2,
+                                    label = stringResource(R.string.send_qr_short),
+                                    onClick = { qrDialogData = effectiveBrowserLink }
+                                )
+                            }
+                        }
+                    }
+
+                    // CLI Token block
+                    if (effectiveCliToken.isNotBlank()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Terminal,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = stringResource(R.string.store_cli_token),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            SelectionContainer {
+                                Text(
+                                    text = effectiveCliToken,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.5.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                StoreHistoryActionChip(
+                                    icon = Icons.Rounded.ContentCopy,
+                                    label = stringResource(R.string.store_copy_token),
+                                    onClick = {
+                                        clipboardManager.setText(AnnotatedString(effectiveCliToken))
+                                        Toast.makeText(context, R.string.store_token_copied, Toast.LENGTH_SHORT).show()
+                                    }
+                                )
+                                StoreHistoryActionChip(
+                                    icon = Icons.Rounded.Terminal,
+                                    label = stringResource(R.string.store_copy_cli_cmd),
+                                    onClick = {
+                                        clipboardManager.setText(AnnotatedString(StoreShareParser.formatCliReceiveCommand(effectiveCliToken)))
+                                        Toast.makeText(context, R.string.store_cmd_copied, Toast.LENGTH_SHORT).show()
+                                    }
+                                )
+                                StoreHistoryActionChip(
+                                    icon = Icons.Rounded.QrCode2,
+                                    label = stringResource(R.string.send_qr_short),
+                                    onClick = { qrDialogData = effectiveCliToken }
+                                )
+                            }
+                        }
+                    }
+
+                    // Revoke button for active sent stored transfers
+                    if (transfer.type == TransferType.SEND && isStoreActive && effectiveStoreId.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = { showRevokeDialog = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .tvFocusOutline(shape = MaterialTheme.shapes.medium),
+                            shape = MaterialTheme.shapes.medium,
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error
+                            )
+                        ) {
+                            Icon(
+                                Icons.Rounded.Block,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.store_revoke_action),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }
@@ -807,6 +1155,42 @@ private fun CompactHistoryCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun StoreHistoryActionChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier
+            .height(34.dp)
+            .tvFocusOutline(shape = CircleShape, focusedScale = 1.04f)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
         }
     }
 }

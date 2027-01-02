@@ -13,6 +13,7 @@ import com.dking.crocapp.croc.CrocBinaryManager
 import com.dking.crocapp.croc.CrocEngine
 import com.dking.crocapp.croc.CrocProcess
 import com.dking.crocapp.croc.CrocTransferState
+import com.dking.crocapp.croc.StoreShareParser
 import com.dking.crocapp.data.db.TransferHistory
 import com.dking.crocapp.data.db.TransferStatus
 import com.dking.crocapp.data.db.TransferType
@@ -98,6 +99,14 @@ class QuickViewModel(application: Application) : AndroidViewModel(application) {
                             it.copy(
                                 statusMessage = "Waiting for peer",
                                 statusDetail = "Code: ${state.code}"
+                            )
+                        }
+                    }
+                    is CrocTransferState.StoreProgress -> {
+                        _uiState.update {
+                            it.copy(
+                                statusMessage = if (state.isSending) "Uploading to store..." else "Downloading from store...",
+                                statusDetail = state.fileName.ifBlank { state.detail }
                             )
                         }
                     }
@@ -445,7 +454,8 @@ class QuickViewModel(application: Application) : AndroidViewModel(application) {
             val state = _uiState.value.transferState
             return state is CrocTransferState.Preparing ||
                     state is CrocTransferState.WaitingForPeer ||
-                    state is CrocTransferState.Transferring
+                    state is CrocTransferState.Transferring ||
+                    state is CrocTransferState.StoreProgress
         }
 
     private fun copyFilesToInternal(uris: List<Uri>): List<String> {
@@ -554,6 +564,8 @@ class QuickViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         val type = if (_uiState.value.lastAction in listOf("send", "clipboard")) TransferType.SEND else TransferType.RECEIVE
+        val parsedShare = StoreShareParser.parse(code)
+        val isStore = parsedShare != null
 
         if (state.isTextTransfer) {
             app.database.transferHistoryDao().insert(
@@ -562,6 +574,10 @@ class QuickViewModel(application: Application) : AndroidViewModel(application) {
                     type = type,
                     fileName = "text",
                     fileSize = state.totalBytes,
+                    isStored = isStore,
+                    storeId = parsedShare?.storeId,
+                    storeLink = parsedShare?.browserLink,
+                    storeToken = parsedShare?.cliToken,
                     status = TransferStatus.COMPLETED
                 )
             )
@@ -583,6 +599,10 @@ class QuickViewModel(application: Application) : AndroidViewModel(application) {
                             fileUri = file.uri.toString(),
                             mimeType = file.mimeType,
                             savedLocation = file.savedLocation,
+                            isStored = isStore,
+                            storeId = parsedShare?.storeId,
+                            storeLink = parsedShare?.browserLink,
+                            storeToken = parsedShare?.cliToken,
                             status = TransferStatus.COMPLETED
                         )
                     )
@@ -597,6 +617,10 @@ class QuickViewModel(application: Application) : AndroidViewModel(application) {
                         type = type,
                         fileName = fileName,
                         fileSize = state.totalBytes,
+                        isStored = isStore,
+                        storeId = parsedShare?.storeId,
+                        storeLink = parsedShare?.browserLink,
+                        storeToken = parsedShare?.cliToken,
                         status = TransferStatus.COMPLETED
                     )
                 )

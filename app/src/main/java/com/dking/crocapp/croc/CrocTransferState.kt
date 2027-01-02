@@ -1,6 +1,21 @@
 package com.dking.crocapp.croc
 
 /**
+ * Represents the lifecycle stage of an encrypted stored-transfer upload or download.
+ */
+enum class StoreStage {
+    PREPARING,
+    HASHING,
+    RESERVING,
+    UPLOADING_MANIFEST,
+    UPLOADING,
+    FINALIZING,
+    CONNECTING,
+    DOWNLOADING,
+    VERIFYING
+}
+
+/**
  * Represents the state of a croc file transfer operation.
  */
 sealed class CrocTransferState {
@@ -10,6 +25,27 @@ sealed class CrocTransferState {
     data class WaitingForPeer(
         val code: String
     ) : CrocTransferState()
+
+    data class StoreProgress(
+        val stage: StoreStage,
+        val detail: String = "",
+        val fileName: String = "",
+        val bytesTransferred: Long = 0L,
+        val totalBytes: Long = 0L,
+        val speedBytesPerSec: Long = 0L,
+        val etaSeconds: Int = 0,
+        val isSending: Boolean = true
+    ) : CrocTransferState() {
+        val hasDeterminateProgress: Boolean
+            get() = (stage == StoreStage.UPLOADING || stage == StoreStage.DOWNLOADING) &&
+                totalBytes > 0L && bytesTransferred > 0L
+
+        val progress: Float
+            get() = if (totalBytes > 0L) (bytesTransferred.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
+
+        val progressPercent: Int
+            get() = (progress * 100).toInt()
+    }
 
     data class Transferring(
         val fileName: String,
