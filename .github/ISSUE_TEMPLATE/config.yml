@@ -6,3 +6,6 @@ contact_links:
   - name: 📦 croc (the underlying tool)
     url: https://github.com/schollz/croc/issues
     about: Issues with the croc protocol or CLI itself (not the Android app)
+  - name: 📖 Documentation
+    url: https://github.com/croc-app/croc-app.github.io
+    about: Any documentation related issues
